@@ -2,7 +2,7 @@ name: Update airport and airspace data
 
 on:
   schedule:
-    - cron: "23 9 * * 1"   # Mondays
+    - cron: "24 9 * * 1"   # Mondays
   workflow_dispatch:
 
 permissions:
