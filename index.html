@@ -56,6 +56,8 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .strip>div{height:100%;display:flex;flex-direction:column;justify-content:flex-end;opacity:.8}
 .strip>div:hover{opacity:1}
 .strip>div.past{opacity:.25}
+.strip .stk{display:flex;flex-direction:column;justify-content:flex-end;min-height:2px;border-radius:2px 2px 0 0}
+.strip>div.ev .stk{outline:2px solid #f59f00;outline-offset:0;min-height:6px}
 .strip i{display:block;background:var(--accent);min-height:0}
 .strip i.u{background:var(--accent);opacity:.4;border-radius:2px 2px 0 0}
 .strip i.b{border-radius:2px 2px 0 0;min-height:2px}
@@ -149,7 +151,7 @@ td.mono{font-family:var(--mono)}
   <h2 id="stripTitle">Booked positions through the day</h2>
   <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
   <div class="axis" id="axis"></div>
-  <div class="hint">Each bar is 30 minutes. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
+  <div class="hint">Each bar is 30 minutes. An amber outline means a VATSIM event is running. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
 </section>
 
 <div class="main">
@@ -161,7 +163,8 @@ td.mono{font-family:var(--mono)}
     <div class="lg">
       <span><i class="sw" style="background:#1d7a46"></i>Center</span>
       <span><i class="sw" style="background:#1f5f8b"></i>Approach</span>
-      <span><i class="sw" style="background:#d9480f"></i>Tower/Ground/Event</span>
+      <span><i class="sw" style="background:#d9480f"></i>Tower/Ground/Clearance</span>
+      <span><i class="sw" style="background:transparent;border:2px solid #f59f00;border-radius:50%"></i>Event airport</span>
       <span id="lgNote">Shaded areas are staffed at your takeoff time</span>
     </div>
     <details class="card" id="activeBox" style="margin-top:10px;max-height:40vh;overflow:auto"><summary id="activeSum">Positions booked at your takeoff time</summary><div id="activeList"></div></details>
@@ -392,7 +395,7 @@ function drawStrip() {
   for (const sl of slots) sl.u = usual.filter(c => c.p >= 0.5 && sl.t >= c.start && sl.t < c.end && (!region || c.cont === region)).length;
   const max = Math.max(4, ...slots.map(s => s.n + s.u));
   $("stripTitle").textContent = `Controllers on ${fmtD(start + 12 * 3600e3)}${region ? " · " + $("region").selectedOptions[0].text : " · worldwide"}`;
-  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""}" title="${esc(fmtT(s.t))}: ${s.n} booked${s.u ? `, ${s.u} usually on` : ""}${s.ev ? " + event" : ""}"><i class="u" style="height:${s.u / max * 100}%"></i><i class="b" style="height:${s.n / max * 100}%"></i></div>`).join("");
+  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""} ${s.ev ? "ev" : ""}" title="${esc(fmtT(s.t))}: ${s.n} booked${s.u ? `, ${s.u} usually on` : ""}${s.ev ? " + event" : ""}"><span class="stk" style="height:${(s.n + s.u) / max * 100}%"><i class="u" style="height:${s.n + s.u ? s.u / (s.n + s.u) * 100 : 0}%"></i><i class="b" style="height:${s.n + s.u ? s.n / (s.n + s.u) * 100 : 100}%"></i></span></div>`).join("");
   $("axis").innerHTML = Array.from({length: 24}, (_, h) => `<div>${h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p"}</div>`).join("");
 }
 $("strip").addEventListener("click", e => {
@@ -419,7 +422,11 @@ function drawCoverage(active, t0) {
       ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
       : c.likely ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
       : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
-    if (c.kind === "local") {
+    if (c.event) {
+      if (seen.has("ev" + c.icao)) continue; seen.add("ev" + c.icao);
+      L.circleMarker([c.lat, c.lon], {radius: 10, color: "#f59f00", weight: 3, opacity: fade, fillColor: "#f59f00", fillOpacity: .2 * fade})
+        .bindTooltip(`Event: ${esc(c.event)}<br>${esc(c.icao)} · ${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`).addTo(covLayer);
+    } else if (c.kind === "local") {
       if (seen.has(c.icao)) continue; seen.add(c.icao);
       L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, opacity: fade, fillOpacity: .8 * fade}).bindTooltip(tip).addTo(covLayer);
     } else if (c.geo || c.geos) {
