@@ -196,7 +196,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211l"></script>
+<script src="core.js?v=20261211m"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -629,7 +629,7 @@ function render(res, o) {
     return `<div class="route" data-i="${i}">
       <div class="rh"><div><div class="pair">${esc(r.dep.icao)} → ${esc(r.arr.icao)}</div><div class="names">${esc(r.dep.name)} to ${esc(r.arr.name)}</div></div>
       <span class="score ${cls}">${r.score}% covered</span></div>
-      <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min${Math.abs(r.timeDev || 0) > 0.15 ? ` <small style="color:var(--warn)">(${r.timeDev < 0 ? "shorter" : "longer"} than your ${o.minutes}, for better coverage)</small>` : ""}</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
+      <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min${Math.abs(r.timeDev || 0) > 0.25 ? ` <small style="color:var(--warn)">(${r.timeDev < 0 ? "shorter" : "longer"} than your ${o.minutes}, for better coverage)</small>` : ""}</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
       ${wxLine(r)}
       ${(() => { const a = trText(r.dep.icao, trafficAt(r.dep.icao, r.t0)), b = trText(r.arr.icao, trafficAt(r.arr.icao, r.tArr)); return a || b ? `<div class="wx">Traffic: ${[a, b].filter(Boolean).join(" · ")}</div>` : ""; })()}
       <div class="legs">

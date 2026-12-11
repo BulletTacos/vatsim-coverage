@@ -84,7 +84,9 @@ with open(os.path.join(oa_dir, "airports.csv"), encoding="utf-8") as f:
         if r["type"] in ("heliport", "closed", "balloonport", "seaplane_base"):
             continue
         rec = {"ref": r["id"], "type": r["type"], "cont": r["continent"], "country": r["iso_country"],
-               "mil": bool(MIL.search(r["name"] + " " + (r.get("keywords") or "")))}
+               # military if its name says so and it has no airline service (joint civil/military
+               # airports like Saigon or Taichung stay in)
+               "mil": bool(MIL.search(r["name"])) and r.get("scheduled_service") != "yes"}
         for k in ("ident", "icao_code", "gps_code"):
             code = r[k].strip().upper()
             if code and code not in oa:

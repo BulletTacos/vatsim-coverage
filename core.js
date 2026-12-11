@@ -272,7 +272,7 @@
     // o.extra(route) lets the page nudge the order (weather, traffic preferences) without changing the coverage %
     for (const r of scored) {
       r.timeDev = (r.mins - o.minutes) / o.minutes;                 // -0.4 = 40% shorter than asked
-      r.timePenalty = Math.round(Math.max(0, Math.abs(r.timeDev) - 0.15) * 50);
+      r.timePenalty = Math.round(Math.max(0, Math.abs(r.timeDev) - 0.25) * 50);
     }
     if (o.extra) for (const r of scored) r.bonus = o.extra(r) || 0;
     for (const r of scored) r.bonus = (r.bonus || 0) - r.timePenalty;
