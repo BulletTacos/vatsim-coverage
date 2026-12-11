@@ -1,0 +1,52 @@
+name: Update ATC bookings
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"   # every 30 minutes
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download bookings and events from VATSIM
+        run: |
+          set -e
+          mkdir -p data
+          curl -fsSL --retry 3 --max-time 60 https://atc-bookings.vatsim.net/api/booking -o /tmp/bookings.json
+          curl -fsSL --retry 3 --max-time 60 https://my.vatsim.net/api/v2/events/latest -o /tmp/events.json
+          # keep only the fields the page uses, so the files stay small
+          python3 - <<'PY'
+          import json, datetime
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          b = json.load(open("/tmp/bookings.json"))
+          if isinstance(b, dict):
+              b = b.get("data", [])
+          keep = ["callsign", "start", "end", "type", "division", "subdivision"]
+          b = [{k: x.get(k) for k in keep} for x in b]
+          json.dump({"fetched": now, "bookings": b}, open("data/bookings.json", "w"), separators=(",", ":"))
+          e = json.load(open("/tmp/events.json")).get("data", [])
+          ek = ["id", "name", "link", "start_time", "end_time", "airports", "organisers"]
+          e = [{k: x.get(k) for k in ek} for x in e]
+          json.dump({"fetched": now, "events": e}, open("data/events.json", "w"), separators=(",", ":"))
+          print(len(b), "bookings,", len(e), "events")
+          PY
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add data/bookings.json data/events.json
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update bookings $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase origin main
+          git push

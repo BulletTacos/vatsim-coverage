@@ -1,0 +1,12 @@
+# VATSIM Coverage Planner
+
+Pick a date and takeoff time (Mountain time), an aircraft and how long you want to be in the air. The planner checks every ATC booking and event on VATSIM worldwide and suggests the routes with the most controller coverage at the departure, along the way, and at the arrival.
+
+Live site: https://bullettacos.github.io/vatsim-coverage/
+
+## How it works
+- `data/bookings.json` and `data/events.json` are refreshed every 30 minutes by a GitHub Action from VATSIM's ATC booking API and events calendar. The page also tries VATSIM directly first.
+- `data/ref.json` (airports, Center and Approach airspace) is rebuilt every Monday from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), the [SimAware TRACON Project](https://github.com/vatsimnetwork/simaware-tracon-project) and [OurAirports](https://ourairports.com/).
+- Scoring: 30% departure coverage, 30% arrival coverage, 40% of the route under an active Center or Approach. Own Tower/Ground/Clearance (or an event) counts fully at an airport; Approach overhead counts 85%, Center 70%.
+
+Booking is optional on VATSIM, so real coverage can be higher than shown. For flight simulation only.

@@ -1,0 +1,248 @@
+/* VATSIM coverage planner – core logic (no DOM). Works in the browser and in Node for testing. */
+(function (root) {
+  "use strict";
+  const NM = 3440.065; // earth radius in nautical miles
+  const rad = d => d * Math.PI / 180;
+
+  function distNm(la1, lo1, la2, lo2) {
+    const a = Math.sin(rad(la2 - la1) / 2) ** 2 +
+      Math.cos(rad(la1)) * Math.cos(rad(la2)) * Math.sin(rad(lo2 - lo1) / 2) ** 2;
+    return 2 * NM * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  // point at fraction f along the great circle
+  function interp(la1, lo1, la2, lo2, f) {
+    const p1 = rad(la1), l1 = rad(lo1), p2 = rad(la2), l2 = rad(lo2);
+    const d = distNm(la1, lo1, la2, lo2) / NM;
+    if (d < 1e-9) return [la1, lo1];
+    const A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+    const x = A * Math.cos(p1) * Math.cos(l1) + B * Math.cos(p2) * Math.cos(l2);
+    const y = A * Math.cos(p1) * Math.sin(l1) + B * Math.cos(p2) * Math.sin(l2);
+    const z = A * Math.sin(p1) + B * Math.sin(p2);
+    return [Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI, Math.atan2(y, x) * 180 / Math.PI];
+  }
+
+  // ---- polygons: g = [ polygon = [ ring = [lon,lat,lon,lat,...], hole, ... ], ... ] ----
+  function bboxOf(g) {
+    let a = 180, b = 90, c = -180, d = -90;
+    for (const poly of g) { const r = poly[0]; for (let i = 0; i < r.length; i += 2) {
+      if (r[i] < a) a = r[i]; if (r[i] > c) c = r[i]; if (r[i + 1] < b) b = r[i + 1]; if (r[i + 1] > d) d = r[i + 1]; } }
+    return [a, b, c, d];
+  }
+  function inRing(x, y, r) {
+    let inside = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function inGeom(lon, lat, geo) {
+    const b = geo.bbox;
+    if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) return false;
+    for (const poly of geo.g) {
+      if (!inRing(lon, lat, poly[0])) continue;
+      let hole = false;
+      for (let k = 1; k < poly.length; k++) if (inRing(lon, lat, poly[k])) { hole = true; break; }
+      if (!hole) return true;
+    }
+    return false;
+  }
+
+  // ---- reference data ----
+  function prepare(ref) {
+    const ap = new Map();
+    for (const a of ref.airports) ap.set(a[0], { icao: a[0], name: a[1], lat: a[2], lon: a[3], type: a[4], paved: a[5], rwy: a[6], cont: a[7] });
+    const firs = {};
+    for (const [id, f] of Object.entries(ref.firs)) firs[id] = { id, name: f.n, g: f.g, bbox: bboxOf(f.g) };
+    const tracon = new Map();
+    for (const t of ref.tracons) {
+      const geo = { name: t.n, g: t.g, bbox: bboxOf(t.g), suffix: t.s };
+      for (const p of t.p) { if (!tracon.has(p)) tracon.set(p, []); tracon.get(p).push(geo); }
+    }
+    return { ap, alias: ref.alias, firs, firPrefix: ref.firPrefix, tracon, built: ref.built, list: [...ap.values()] };
+  }
+
+  function findAirport(code, P) {
+    if (!code) return null;
+    if (P.ap.has(code)) return P.ap.get(code);
+    if (P.alias[code] && P.ap.has(P.alias[code])) return P.ap.get(P.alias[code]);
+    if (/^[A-Z0-9]{3}$/.test(code)) for (const pre of ["K", "P", "C"]) if (P.ap.has(pre + code)) return P.ap.get(pre + code);
+    return null;
+  }
+
+  const POS = { DEL: "local", GND: "local", TWR: "local", RMP: "local", APP: "app", DEP: "app", CTR: "ctr", FSS: "ctr" };
+  const POS_NAME = { DEL: "Clearance", GND: "Ground", TWR: "Tower", RMP: "Ramp", APP: "Approach", DEP: "Departure", CTR: "Center", FSS: "Oceanic" };
+
+  function parseUTC(s) {
+    if (!s) return NaN;
+    let t = String(s).trim().replace(" ", "T");
+    if (!/Z$|[+-]\d\d:?\d\d$/.test(t)) t += "Z";
+    return Date.parse(t);
+  }
+
+  // Turn one booking into something we can test positions against.
+  function resolveBooking(b, P) {
+    const cs = String(b.callsign || "").toUpperCase().trim();
+    const parts = cs.split("_");
+    const suf = parts[parts.length - 1];
+    const kind = POS[suf];
+    const start = parseUTC(b.start), end = parseUTC(b.end);
+    if (!kind || !(end > start)) return null;
+    const pre = parts[0], mid = parts.slice(0, -1).join("_");
+    const base = { cs, kind, suf, pos: POS_NAME[suf], start, end, type: b.type || "booking", division: b.division, subdivision: b.subdivision };
+
+    if (kind === "local") {
+      const a = findAirport(pre, P);
+      return a ? { ...base, icao: a.icao, lat: a.lat, lon: a.lon, label: a.name } : { ...base, unresolved: true };
+    }
+    if (kind === "app") {
+      for (const key of [mid, pre]) {
+        const list = P.tracon.get(key);
+        if (!list) continue;
+        const pick = list.find(t => t.suffix === suf) || list.find(t => !t.suffix) || list[0];
+        const c = pick.bbox;
+        return { ...base, geo: pick, label: pick.name, lat: (c[1] + c[3]) / 2, lon: (c[0] + c[2]) / 2 };
+      }
+      const a = findAirport(pre, P);
+      if (a) return { ...base, circle: { lat: a.lat, lon: a.lon, r: 35 }, icao: a.icao, label: a.name + " Approach", lat: a.lat, lon: a.lon };
+      return { ...base, unresolved: true };
+    }
+    // ctr / fss
+    for (const key of [mid, pre]) {
+      const ids = P.firPrefix[key];
+      if (!ids) continue;
+      const geos = ids.map(id => P.firs[id]).filter(Boolean);
+      if (!geos.length) continue;
+      const c = geos[0].bbox;
+      return { ...base, geos, label: geos[0].name, lat: (c[1] + c[3]) / 2, lon: (c[0] + c[2]) / 2 };
+    }
+    return { ...base, unresolved: true };
+  }
+
+  // Events: their airports count as staffed for the event window.
+  function resolveEvent(e, P) {
+    const start = parseUTC(e.start_time), end = parseUTC(e.end_time);
+    if (!(end > start)) return [];
+    return (e.airports || []).map(x => findAirport(String(x.icao || "").toUpperCase(), P)).filter(Boolean).map(a => ({
+      cs: a.icao + " event", kind: "local", event: e.name, link: e.link, pos: "Event", start, end, icao: a.icao, lat: a.lat, lon: a.lon, label: e.name
+    }));
+  }
+
+  // Coverage at a position and time. Returns {lvl 0..1, who:[covs]}
+  function coverageAt(lat, lon, icao, t, covs, enroute) {
+    let lvl = 0; const who = [];
+    for (const c of covs) {
+      if (t < c.start || t >= c.end) continue;
+      let v = 0;
+      if (c.kind === "local") { if (!enroute && icao && c.icao === icao) v = 1; }
+      else if (c.kind === "app") {
+        const hit = c.geo ? inGeom(lon, lat, c.geo) : distNm(lat, lon, c.circle.lat, c.circle.lon) <= c.circle.r;
+        if (hit) v = enroute ? 1 : 0.85;
+      } else if (c.geos) {
+        for (const g of c.geos) if (inGeom(lon, lat, g)) { v = enroute ? 1 : 0.7; break; }
+      }
+      if (v > 0) { who.push(c); if (v > lvl) lvl = v; }
+    }
+    return { lvl, who };
+  }
+
+  function rangeNm(tas, minutes, overhead) { return Math.max(0, tas * (minutes - overhead / 2) / 60); }
+  function estMinutes(dist, tas, overhead) { return dist / tas * 60 + overhead / 2; }
+
+  const MIL = /\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base Aérea|Fliegerhorst)\b/i;
+  function suitable(a, o) {
+    if (MIL.test(a.name)) return false;
+    if (!o.minRwy) return true;
+    const len = o.paved ? a.paved : a.rwy;
+    return len >= o.minRwy;
+  }
+
+  /* o = { t0 (ms UTC), minutes, tas, overhead, minRwy, paved, dep, region, minFrac, max } */
+  function findRoutes(o, P, covs) {
+    const range = rangeNm(o.tas, o.minutes, o.overhead);
+    const lo = Math.max(10, range * (o.minFrac ?? 0.5)), hi = range * 1.05;
+    const tEnd = o.t0 + (o.minutes + 30) * 60000;
+    const active = covs.filter(c => c.end > o.t0 - 30 * 60000 && c.start < tEnd);
+    const inRegion = a => !o.region || a.cont === o.region;
+
+    let deps;
+    if (o.dep) {
+      const d = findAirport(o.dep, P);
+      if (!d) return { error: `Couldn't find airport ${o.dep}.`, range, routes: [] };
+      deps = [{ a: d, cov: coverageAt(d.lat, d.lon, d.icao, o.t0, active) }];
+    } else {
+      deps = [];
+      for (const a of P.list) {
+        if (!inRegion(a) || !suitable(a, o)) continue;
+        const cov = coverageAt(a.lat, a.lon, a.icao, o.t0, active);
+        if (cov.lvl > 0) deps.push({ a, cov });
+      }
+      deps.sort((x, y) => (y.cov.lvl - x.cov.lvl) || (y.a.type % 3 - x.a.type % 3) || (y.cov.who.length - x.cov.who.length));
+      deps = deps.slice(0, 500);
+    }
+
+    const tArrGuess = o.t0 + o.minutes * 60000;
+    const arrs = [];
+    for (const a of P.list) {
+      if (!suitable(a, o) || (!o.dep && !inRegion(a))) continue;
+      const cov = coverageAt(a.lat, a.lon, a.icao, tArrGuess, active);
+      if (cov.lvl > 0) arrs.push({ a, cov });
+    }
+
+    // quick pass on endpoints, then detailed scoring of the best
+    const pairs = [];
+    for (const d of deps) for (const r of arrs) {
+      if (r.a.icao === d.a.icao) continue;
+      const dist = distNm(d.a.lat, d.a.lon, r.a.lat, r.a.lon);
+      if (dist < lo || dist > hi) continue;
+      pairs.push({ d, r, dist, q: d.cov.lvl + r.cov.lvl + (r.a.type % 3) * 0.02 + dist / hi * 0.05 });
+    }
+    pairs.sort((x, y) => y.q - x.q);
+
+    const scored = [];
+    for (const p of pairs.slice(0, 4000)) {
+      const mins = estMinutes(p.dist, o.tas, o.overhead);
+      const tArr = o.t0 + mins * 60000;
+      const arr = coverageAt(p.r.a.lat, p.r.a.lon, p.r.a.icao, tArr, active);
+      const n = Math.max(4, Math.min(24, Math.round(p.dist / 20)));
+      let hit = 0; const enWho = new Map();
+      for (let i = 1; i <= n; i++) {
+        const f = i / (n + 1);
+        const [la, lo2] = interp(p.d.a.lat, p.d.a.lon, p.r.a.lat, p.r.a.lon, f);
+        const c = coverageAt(la, lo2, null, o.t0 + f * mins * 60000, active, true);
+        if (c.lvl > 0) { hit++; for (const w of c.who) enWho.set(w.cs, w); }
+      }
+      const en = hit / n;
+      const score = Math.round(100 * (0.3 * p.d.cov.lvl + 0.3 * arr.lvl + 0.4 * en));
+      scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score });
+    }
+    scored.sort((x, y) => (y.score - x.score) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
+
+    const out = [], perDep = {}, perArr = {};
+    for (const s of scored) {
+      if (!o.dep && (perDep[s.dep.icao] || 0) >= 2) continue;
+      if ((perArr[s.arr.icao] || 0) >= (o.dep ? 1 : 2)) continue;
+      if (!o.dep && out.some(x => x.dep.icao === s.arr.icao && x.arr.icao === s.dep.icao)) continue;
+      perDep[s.dep.icao] = (perDep[s.dep.icao] || 0) + 1;
+      perArr[s.arr.icao] = (perArr[s.arr.icao] || 0) + 1;
+      out.push(s);
+      if (out.length >= (o.max || 10)) break;
+    }
+    return { range, lo, hi, routes: out, depCount: deps.length, arrCount: arrs.length, active };
+  }
+
+  // local wall time in a time zone -> UTC ms
+  function zonedToUtc(y, mo, d, h, mi, tz) {
+    let guess = Date.UTC(y, mo - 1, d, h, mi);
+    for (let i = 0; i < 3; i++) {
+      const p = {};
+      for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(guess))) p[x.type] = x.value;
+      const asLocal = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+      guess += Date.UTC(y, mo - 1, d, h, mi) - asLocal;
+    }
+    return guess;
+  }
+
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
+})(typeof window !== "undefined" ? window : globalThis);

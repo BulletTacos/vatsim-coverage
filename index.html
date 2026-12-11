@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VATSIM Coverage Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --bg:#f3f4f1; --card:#ffffff; --ink:#1b1f1d; --mute:#5d6661; --line:#d9ddd8; --field:#f8f9f7;
+  --accent:#1f5f8b; --ok:#1d7a46; --okbg:#e3f3e9; --warn:#a46200; --warnbg:#fdf1dc; --bad:#b3261e; --badbg:#fbe4e2;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace; --sans:"IBM Plex Sans",system-ui,Segoe UI,Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#121514; --card:#1b1f1d; --ink:#e7ebe8; --mute:#9aa49f; --line:#2f3532; --field:#232826;
+  --accent:#6fb3e0; --ok:#5fcf8c; --okbg:#173225; --warn:#f0b450; --warnbg:#3a2c12; --bad:#ff8a80; --badbg:#3d1a18;
+}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+header{padding:18px 20px 10px;max-width:1280px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+header h1{font-size:20px;margin:0}
+header .sub{color:var(--mute);font-size:13px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute);font-weight:500}
+input,select{font:15px var(--sans);color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:7px;padding:9px 10px;min-height:42px;width:100%}
+input[type=number]{font-family:var(--mono)}
+button{font:600 15px var(--sans);min-height:42px;padding:0 18px;border-radius:7px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hint{font-size:13px;color:var(--mute);margin-top:10px}
+.hint b{color:var(--ink);font-family:var(--mono)}
+.status{font-size:12px;color:var(--mute)}
+.strip{display:grid;grid-template-columns:repeat(48,minmax(0,1fr));gap:2px;height:90px;align-items:end;cursor:pointer}
+.strip div{background:var(--accent);opacity:.75;border-radius:2px 2px 0 0;min-height:2px;position:relative}
+.strip div:hover{opacity:1}
+.strip div.sel{background:var(--ok);opacity:1}
+.strip div.past{opacity:.25}
+.axis{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));font-size:11px;color:var(--mute);margin-top:4px;font-family:var(--mono)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;align-items:start}
+#map{height:620px;border-radius:10px;border:1px solid var(--line);position:sticky;top:10px;z-index:0}
+.route{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:10px;cursor:pointer;background:var(--card)}
+.route:hover,.route.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.rh{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.pair{font:600 18px var(--mono)}
+.names{font-size:12px;color:var(--mute)}
+.score{font:600 13px var(--mono);padding:3px 9px;border-radius:99px;white-space:nowrap}
+.s-hi{background:var(--okbg);color:var(--ok)}.s-mid{background:var(--warnbg);color:var(--warn)}.s-lo{background:var(--badbg);color:var(--bad)}
+.facts{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin:6px 0 8px;font-family:var(--mono)}
+.legs{display:grid;gap:5px;font-size:13px}
+.leg{display:grid;grid-template-columns:100px 52px minmax(0,1fr);gap:8px;align-items:baseline}
+.leg .k{color:var(--mute)}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;align-self:center}
+.bar i{display:block;height:100%;background:var(--ok)}
+.who{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+.who span{white-space:nowrap}
+.none{color:var(--bad)}
+.links{margin-top:8px;font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
+a{color:var(--accent)}
+details{margin-top:6px}
+summary{cursor:pointer;color:var(--accent);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+td.mono{font-family:var(--mono)}
+.msg{padding:12px 14px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px}
+.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+@media(max-width:900px){.main{grid-template-columns:1fr}#map{position:relative;height:380px;order:-1}}
+@media(max-width:600px){.strip{height:70px}.axis div:nth-child(odd){visibility:hidden}.leg{grid-template-columns:70px 44px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>VATSIM Coverage Planner</h1>
+  <span class="sub">Pick when you want to fly and it finds the route with the most booked ATC. All times are Mountain.</span>
+</header>
+<div class="wrap">
+
+<section class="card">
+  <div class="form">
+    <label>Date<input type="date" id="date"></label>
+    <label>Takeoff time (Mountain)<input type="time" id="time" step="900"></label>
+    <label>Aircraft<select id="ac"></select></label>
+    <label>Cruise speed (kt TAS)<input type="number" id="tas" min="50" max="600" step="5"></label>
+    <label>Time in the air (min)<input type="number" id="mins" min="15" max="600" step="5" value="60"></label>
+    <label>Departure (optional)<input id="dep" placeholder="Anywhere" maxlength="4" autocapitalize="characters" style="text-transform:uppercase;font-family:var(--mono)"></label>
+    <label>Region<select id="region">
+      <option value="">Anywhere in the world</option>
+      <option value="NA">North America</option>
+      <option value="EU">Europe</option>
+      <option value="AS">Asia</option>
+      <option value="OC">Australia &amp; Pacific</option>
+      <option value="SA">South America</option>
+      <option value="AF">Africa</option>
+    </select></label>
+    <button id="go">Find routes</button>
+  </div>
+  <div class="hint" id="rangeHint"></div>
+  <div class="status" id="status" style="margin-top:6px">Loading bookings…</div>
+</section>
+
+<section class="card">
+  <h2 id="stripTitle">Booked positions through the day</h2>
+  <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
+  <div class="axis" id="axis"></div>
+  <div class="hint">Each bar is 30 minutes. Taller means more controllers booked in your region. Tap a bar to plan for that time.</div>
+</section>
+
+<div class="main">
+  <section>
+    <div id="results"></div>
+    <details class="card" id="activeBox"><summary id="activeSum">Positions booked at your takeoff time</summary><div id="activeList"></div></details>
+  </section>
+  <div>
+    <div id="map"></div>
+    <div class="lg">
+      <span><i class="sw" style="background:#1d7a46"></i>Center</span>
+      <span><i class="sw" style="background:#1f5f8b"></i>Approach</span>
+      <span><i class="sw" style="background:#d9480f"></i>Tower/Ground/Event</span>
+      <span>Shaded areas are staffed at your takeoff time</span>
+    </div>
+  </div>
+</div>
+
+<p class="status" style="margin-top:20px">Bookings come from VATSIM's ATC booking system and events calendar, refreshed every 30 minutes. Booking is optional, so there may be more controllers online than shown. Center and Approach areas come from the VAT-Spy and SimAware TRACON projects. For flight simulation only.</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="core.js"></script>
+<script>
+{
+const TZ = "America/Denver";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// cat: p = piston, t = turboprop, j = jet. overhead = extra minutes for climb/descent.
+const AC = [
+  {id:"C172", n:"Cessna 172 Skyhawk", tas:115, cat:"p", rwy:1600, paved:false},
+  {id:"C152", n:"Cessna 152", tas:95, cat:"p", rwy:1400, paved:false},
+  {id:"P28A", n:"Piper PA-28 Archer", tas:125, cat:"p", rwy:1800, paved:false},
+  {id:"DA40", n:"Diamond DA40 NG", tas:135, cat:"p", rwy:1800, paved:false},
+  {id:"SR22", n:"Cirrus SR22", tas:175, cat:"p", rwy:2500, paved:true},
+  {id:"DA62", n:"Diamond DA62", tas:180, cat:"p", rwy:2500, paved:true},
+  {id:"C208", n:"Cessna 208 Caravan", tas:165, cat:"t", rwy:2500, paved:false},
+  {id:"PC12", n:"Pilatus PC-12", tas:270, cat:"t", rwy:3000, paved:true},
+  {id:"TBM9", n:"TBM 930", tas:320, cat:"t", rwy:3000, paved:true},
+  {id:"B350", n:"King Air 350", tas:300, cat:"t", rwy:3500, paved:true},
+  {id:"SF50", n:"Cirrus Vision Jet SF50", tas:300, cat:"j", rwy:3500, paved:true},
+  {id:"C25C", n:"Citation CJ4", tas:430, cat:"j", rwy:4000, paved:true},
+  {id:"C700", n:"Citation Longitude (C700)", tas:476, cat:"j", rwy:5000, paved:true},
+  {id:"A20N", n:"Airbus A320neo", tas:450, cat:"j", rwy:6500, paved:true},
+  {id:"B738", n:"Boeing 737-800", tas:455, cat:"j", rwy:7000, paved:true},
+  {id:"B78X", n:"Boeing 787-10", tas:490, cat:"j", rwy:8500, paved:true},
+  {id:"CUSTOM", n:"Other (enter speed)", tas:150, cat:"p", rwy:0, paved:false},
+];
+const OVERHEAD = {p:6, t:10, j:16};
+$("ac").innerHTML = AC.map(a => `<option value="${a.id}">${esc(a.n)}</option>`).join("");
+
+// ---------- time helpers (Mountain) ----------
+const mtParts = ms => { const o = {}; for (const p of new Intl.DateTimeFormat("en-US",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(ms))) o[p.type] = p.value; return o; };
+const fmtT = ms => new Date(ms).toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit"});
+const fmtD = ms => new Date(ms).toLocaleDateString("en-US",{timeZone:TZ,weekday:"short",month:"short",day:"numeric"});
+const fmtZ = ms => new Date(ms).toISOString().slice(11,16) + "Z";
+function chosenT0() {
+  const [y,m,d] = $("date").value.split("-").map(Number), [h,mi] = ($("time").value || "18:00").split(":").map(Number);
+  return VC.zonedToUtc(y, m, d, h, mi, TZ);
+}
+
+// ---------- saved settings ----------
+const KEYS = ["ac","tas","mins","dep","region"];
+let saved = {}; try { saved = JSON.parse(localStorage.getItem("vcp") || "{}"); } catch (e) {}
+for (const k of KEYS) if (saved[k] != null) $(k).value = saved[k];
+if (!saved.ac) $("ac").value = "C172";
+if (!saved.tas) $("tas").value = AC.find(a => a.id === $("ac").value).tas;
+const now = mtParts(Date.now());
+$("date").value = `${now.year}-${now.month}-${now.day}`;
+$("time").value = `${String((+now.hour + 1) % 24).padStart(2,"0")}:00`;
+if (+now.hour === 23) { const t = mtParts(Date.now() + 3600e3); $("date").value = `${t.year}-${t.month}-${t.day}`; }
+function save() { const o = {}; for (const k of KEYS) o[k] = $(k).value; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
+
+function opts() {
+  const a = AC.find(x => x.id === $("ac").value) || AC[0];
+  return { t0: chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
+           overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
+           region: $("region").value, max: 10, ac: a };
+}
+function updateHint() {
+  const o = opts();
+  const r = VC.rangeNm(o.tas, o.minutes, o.overhead);
+  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes from <b>${Math.round(r*0.5)}</b> to <b>${Math.round(r*1.05)} nm</b> are considered.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
+}
+
+// ---------- data ----------
+let P = null, COVS = [], META = {};
+async function getJSON(url, ms) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms || 15000);
+  try { const r = await fetch(url, {signal: ctl.signal, cache: "no-cache"}); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function loadBookings() {
+  try { const live = await getJSON("https://atc-bookings.vatsim.net/api/booking", 6000);
+        return { list: Array.isArray(live) ? live : (live.data || []), when: Date.now(), live: true }; } catch (e) {}
+  const c = await getJSON("data/bookings.json");
+  return { list: c.bookings || [], when: Date.parse(c.fetched), live: false };
+}
+async function loadEvents() {
+  try { const live = await getJSON("https://my.vatsim.net/api/v2/events/latest", 6000); return live.data || []; } catch (e) {}
+  try { return (await getJSON("data/events.json")).events || []; } catch (e) { return []; }
+}
+function nearestCont(lat, lon) {
+  let best = null, bd = 1e9;
+  for (const a of P.list) { if (!a.cont) continue; const d = Math.abs(a.lat - lat) + Math.abs(a.lon - lon) * Math.cos(lat * Math.PI / 180); if (d < bd) { bd = d; best = a; } }
+  return best ? best.cont : "";
+}
+
+async function init() {
+  try {
+    const [ref, bk, ev] = await Promise.all([getJSON("data/ref.json", 60000), loadBookings(), loadEvents()]);
+    P = VC.prepare(ref);
+    let unresolved = 0;
+    for (const b of bk.list) { const c = VC.resolveBooking(b, P); if (!c) continue; if (c.unresolved) { unresolved++; continue; } COVS.push(c); }
+    for (const e of ev) COVS.push(...VC.resolveEvent(e, P));
+    const cache = new Map();
+    for (const c of COVS) { const k = c.icao || c.cs; if (!cache.has(k)) cache.set(k, c.icao ? (P.ap.get(c.icao)?.cont || "") : nearestCont(c.lat, c.lon)); c.cont = cache.get(k); }
+    const future = COVS.filter(c => c.end > Date.now() && !c.event).length;
+    const age = Math.round((Date.now() - bk.when) / 60000);
+    META = { age, live: bk.live };
+    $("status").textContent = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
+    drawStrip(); run();
+  } catch (e) {
+    $("status").textContent = "Couldn't load the data. Check your connection and refresh the page.";
+    console.error(e);
+  }
+}
+
+// ---------- day strip ----------
+function drawStrip() {
+  if (!P) return;
+  const [y,m,d] = $("date").value.split("-").map(Number);
+  const start = VC.zonedToUtc(y, m, d, 0, 0, TZ), region = $("region").value, t0 = chosenT0();
+  const slots = [];
+  for (let i = 0; i < 48; i++) {
+    const t = start + i * 1800e3;
+    slots.push({ t, n: COVS.filter(c => !c.event && t >= c.start && t < c.end && (!region || c.cont === region)).length,
+                 ev: COVS.some(c => c.event && t >= c.start && t < c.end && (!region || c.cont === region)) });
+  }
+  const max = Math.max(4, ...slots.map(s => s.n));
+  $("stripTitle").textContent = `Booked positions on ${fmtD(start + 12 * 3600e3)}${region ? " · " + $("region").selectedOptions[0].text : " · worldwide"}`;
+  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""}" style="height:${Math.max(2, s.n / max * 100)}%" title="${esc(fmtT(s.t))}: ${s.n} booked${s.ev ? " + event" : ""}"></div>`).join("");
+  $("axis").innerHTML = Array.from({length: 24}, (_, h) => `<div>${h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p"}</div>`).join("");
+}
+$("strip").addEventListener("click", e => {
+  const t = e.target.closest("[data-t]"); if (!t) return;
+  const p = mtParts(+t.dataset.t); $("time").value = `${p.hour}:${p.minute}`; drawStrip(); run();
+});
+
+// ---------- map ----------
+const map = L.map("map", {worldCopyJump: true}).setView([39.5, -98], 4);
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`, {maxZoom: 12, attribution: "&copy; OpenStreetMap &copy; CARTO"}).addTo(map);
+const covLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
+const COL = {ctr: "#1d7a46", app: "#1f5f8b", local: "#d9480f"};
+const ringLL = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push([r[i + 1], r[i]]); return o; };
+function drawCoverage(active, t0) {
+  covLayer.clearLayers();
+  const seen = new Set();
+  for (const c of active) {
+    if (t0 < c.start || t0 >= c.end) continue;
+    const tip = `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
+    if (c.kind === "local") {
+      if (seen.has(c.icao)) continue; seen.add(c.icao);
+      L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, fillOpacity: .8}).bindTooltip(tip).addTo(covLayer);
+    } else if (c.geo || c.geos) {
+      for (const g of (c.geos || [c.geo])) {
+        const k = c.kind + (g.id || g.name); if (seen.has(k)) continue; seen.add(k);
+        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, fillOpacity: c.kind === "ctr" ? .08 : .14}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
+      }
+    } else if (c.circle) {
+      L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, fillOpacity: .14}).bindTooltip(tip).addTo(covLayer);
+    }
+  }
+}
+let ROUTES = [];
+function gcLine(a, b) { const pts = []; for (let i = 0; i <= 20; i++) pts.push(VC.interp(a.lat, a.lon, b.lat, b.lon, i / 20)); return pts; }
+function drawRoutes(sel) {
+  routeLayer.clearLayers();
+  ROUTES.forEach((r, i) => {
+    const on = i === sel;
+    L.polyline(gcLine(r.dep, r.arr), {color: on ? "#b3261e" : "#5d6661", weight: on ? 4 : 2, opacity: on ? 1 : .55, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
+    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 7, color: "#b3261e", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(a.icao)} ${esc(a.name)}`, {permanent: true, direction: "top", offset: [0, -8]}).addTo(routeLayer);
+  });
+}
+function select(i) {
+  document.querySelectorAll(".route").forEach((el, k) => el.classList.toggle("sel", k === i));
+  drawRoutes(i);
+  const r = ROUTES[i]; if (r) map.fitBounds(L.latLngBounds([[r.dep.lat, r.dep.lon], [r.arr.lat, r.arr.lon]]).pad(.35));
+}
+
+// ---------- results ----------
+const whoList = (list, t) => {
+  const u = new Map(); for (const c of list) if (!u.has(c.cs)) u.set(c.cs, c);
+  if (!u.size) return `<span class="none">No ATC booked</span>`;
+  return [...u.values()].map(c => `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
+};
+const pct = v => Math.round(v * 100);
+function render(res, o) {
+  ROUTES = res.routes || [];
+  if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
+  if (!ROUTES.length) {
+    $("results").innerHTML = `<div class="msg">No routes with booked ATC at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. Try a taller bar on the chart above, a wider region, or leave the departure blank.</div>`;
+    drawRoutes(-1); return;
+  }
+  $("results").innerHTML = `<div class="status" style="margin-bottom:8px">Best ${ROUTES.length} routes for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}</div>` + ROUTES.map((r, i) => {
+    const cls = r.score >= 80 ? "s-hi" : r.score >= 55 ? "s-mid" : "s-lo";
+    const sb = `https://dispatch.simbrief.com/options/custom?orig=${r.dep.icao}&dest=${r.arr.icao}${o.ac.id !== "CUSTOM" ? "&type=" + o.ac.id : ""}`;
+    return `<div class="route" data-i="${i}">
+      <div class="rh"><div><div class="pair">${esc(r.dep.icao)} → ${esc(r.arr.icao)}</div><div class="names">${esc(r.dep.name)} to ${esc(r.arr.name)}</div></div>
+      <span class="score ${cls}">${r.score}% covered</span></div>
+      <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
+      <div class="legs">
+        <div class="leg"><span class="k">Departure</span><div class="bar"><i style="width:${pct(r.depCov.lvl)}%"></i></div><span class="who">${whoList(r.depCov.who, r.t0)}</span></div>
+        <div class="leg"><span class="k">En route ${pct(r.enroute)}%</span><div class="bar"><i style="width:${pct(r.enroute)}%"></i></div><span class="who">${whoList(r.enWho, r.t0)}</span></div>
+        <div class="leg"><span class="k">Arrival</span><div class="bar"><i style="width:${pct(r.arrCov.lvl)}%"></i></div><span class="who">${whoList(r.arrCov.who, r.tArr)}</span></div>
+      </div>
+      <div class="links"><a href="${esc(sb)}" target="_blank" rel="noopener">Plan in SimBrief</a><a href="https://skyvector.com/airport/${esc(r.arr.icao)}" target="_blank" rel="noopener">${esc(r.arr.icao)} on SkyVector</a></div>
+    </div>`;
+  }).join("");
+  select(0);
+}
+$("results").addEventListener("click", e => { if (e.target.closest("a")) return; const el = e.target.closest(".route"); if (el) select(+el.dataset.i); });
+
+function renderActive(active, o) {
+  const at = active.filter(c => o.t0 >= c.start && o.t0 < c.end && !c.event && (!o.region || c.cont === o.region)).sort((a, b) => a.cs.localeCompare(b.cs));
+  $("activeSum").textContent = `${at.length} position${at.length === 1 ? "" : "s"} booked at ${fmtT(o.t0)}${o.region ? " in " + $("region").selectedOptions[0].text : " worldwide"}`;
+  $("activeList").innerHTML = at.length ? `<table><thead><tr><th>Callsign</th><th>Position</th><th>Time (MT)</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(fmtT(c.start))}–${esc(fmtT(c.end))}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">None.</p>`;
+}
+
+function run() {
+  if (!P) return;
+  save(); updateHint();
+  const o = opts();
+  $("results").innerHTML = `<div class="status">Searching…</div>`;
+  setTimeout(() => {
+    const res = VC.findRoutes(o, P, COVS);
+    drawCoverage(res.active || COVS, o.t0);
+    render(res, o);
+    renderActive(res.active || COVS, o);
+    if (!ROUTES.length && (res.active || []).length) {
+      const pts = (res.active).filter(c => o.t0 >= c.start && o.t0 < c.end && c.lat != null).map(c => [c.lat, c.lon]);
+      if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(.2));
+    }
+  }, 20);
+}
+
+$("ac").addEventListener("change", () => { const a = AC.find(x => x.id === $("ac").value); if (a.id !== "CUSTOM") $("tas").value = a.tas; updateHint(); save(); });
+for (const id of ["tas","mins"]) $(id).addEventListener("input", updateHint);
+$("date").addEventListener("change", () => { drawStrip(); run(); });
+$("time").addEventListener("change", () => { drawStrip(); run(); });
+$("region").addEventListener("change", () => { drawStrip(); run(); });
+$("go").addEventListener("click", run);
+$("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+updateHint();
+init();
+}
+</script>
+</body>
+</html>
