@@ -268,11 +268,13 @@
     if (own.length >= 5) { list = own; src = `${own.length} past sessions on ${cs}`; }
     else if (typ.length >= 20) { list = typ; src = `${typ.length} past ${POS_NAME[suf] || suf} sessions network-wide`; }
     else {
-      const rem = Math.max(20, (DEFAULT_MIN[suf] || 120) - elapsed);
+      // Session lengths are long-tailed: someone who has already been on a long time
+      // often stays a while longer, so never assume they are about to leave.
+      const rem = Math.max(45, (DEFAULT_MIN[suf] || 120) - elapsed);
       return { end: now + rem * 60000, src: "a typical session length (still learning)", elapsed };
     }
     const longer = list.filter(d => d > elapsed).map(d => d - elapsed);
-    const rem = longer.length >= 3 ? Math.max(10, median(longer)) : 15;
+    const rem = longer.length >= 3 ? Math.max(20, median(longer)) : 40;
     return { end: now + rem * 60000, src, elapsed };
   }
 

@@ -131,7 +131,7 @@ td.mono{font-family:var(--mono)}
       <span><i class="sw" style="background:#1d7a46"></i>Center</span>
       <span><i class="sw" style="background:#1f5f8b"></i>Approach</span>
       <span><i class="sw" style="background:#d9480f"></i>Tower/Ground/Event</span>
-      <span>Shaded areas are staffed at your takeoff time</span>
+      <span id="lgNote">Shaded areas are staffed at your takeoff time</span>
     </div>
   </div>
 </div>
@@ -319,22 +319,27 @@ L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${dark 
 const covLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
 const COL = {ctr: "#1d7a46", app: "#1f5f8b", local: "#d9480f"};
 const ringLL = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push([r[i + 1], r[i]]); return o; };
+// Plan ahead: show what is staffed at takeoff. Right now: show everyone online now,
+// faded if they will probably be gone by your takeoff time.
 function drawCoverage(active, t0) {
   covLayer.clearLayers();
-  const seen = new Set();
+  const seen = new Set(), tShow = MODE === "now" ? Date.now() : t0;
   for (const c of active) {
-    if (t0 < c.start || t0 >= c.end) continue;
-    const tip = `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
+    if (tShow < c.start || tShow >= c.end) continue;
+    const gone = c.end <= t0, fade = gone ? .35 : 1;
+    const tip = c.live
+      ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
+      : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
     if (c.kind === "local") {
       if (seen.has(c.icao)) continue; seen.add(c.icao);
-      L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, fillOpacity: .8}).bindTooltip(tip).addTo(covLayer);
+      L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, opacity: fade, fillOpacity: .8 * fade}).bindTooltip(tip).addTo(covLayer);
     } else if (c.geo || c.geos) {
       for (const g of (c.geos || [c.geo])) {
         const k = c.kind + (g.id || g.name); if (seen.has(k)) continue; seen.add(k);
-        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, fillOpacity: c.kind === "ctr" ? .08 : .14}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
+        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, opacity: fade, dashArray: gone ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
       }
     } else if (c.circle) {
-      L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, fillOpacity: .14}).bindTooltip(tip).addTo(covLayer);
+      L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, opacity: fade, fillOpacity: .16 * fade}).bindTooltip(tip).addTo(covLayer);
     }
   }
 }
@@ -422,7 +427,8 @@ function run() {
     $("status").innerHTML = MODE === "now"
       ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · refreshes every 2 min${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
       : esc(META.text || "");
-    drawCoverage(res.active || covs, o.t0);
+    drawCoverage(MODE === "now" ? covs : (res.active || covs), o.t0);
+    $("lgNote").textContent = MODE === "now" ? "Shaded areas are online now; dashed and faded means likely gone by your takeoff" : "Shaded areas are staffed at your takeoff time";
     render(res, o);
     renderActive(res.active || covs, o);
     if (!ROUTES.length && (res.active || []).length) {

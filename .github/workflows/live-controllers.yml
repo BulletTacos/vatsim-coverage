@@ -25,13 +25,6 @@ jobs:
             for f in state.json stats.json; do git show FETCH_HEAD:$f > /tmp/live/$f 2>/dev/null || true; done
           fi
 
-      - name: Check whether VATSIM allows browser requests (diagnostic)
-        continue-on-error: true
-        run: |
-          for u in https://data.vatsim.net/v3/vatsim-data.json https://atc-bookings.vatsim.net/api/booking https://my.vatsim.net/api/v2/events/latest; do
-            echo "== $u"; curl -s -o /dev/null -D - -H "Origin: https://bullettacos.github.io" "$u" | grep -i "^access-control" || echo "(no CORS header)"
-          done
-
       - name: Snapshot VATSIM
         working-directory: /tmp/live
         run: python3 "$GITHUB_WORKSPACE/scripts/live_snapshot.py"
