@@ -132,7 +132,7 @@ for c in feed.get("controllers", []):
     prev = prev if isinstance(prev, dict) else {"t": 0, "n": 0}
     t = traffic_near(locate(cs), RADIUS[m.group(1)])
     current[key] = {"s": now_s, "t": prev["t"] + (t or 0), "n": prev["n"] + (1 if t is not None else 0)}
-    out.append({"cid": c.get("cid"), "callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    out.append({"cid": c.get("cid"), "freq": c.get("frequency"), "callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "atis": " ".join(c.get("text_atis") or [])[:400], "traffic": t})
 
 # ---------- finished sessions ----------

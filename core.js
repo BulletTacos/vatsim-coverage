@@ -59,7 +59,10 @@
       const geo = { name: t.n, g: t.g, bbox: bboxOf(t.g), suffix: t.s };
       for (const p of t.p) { if (!tracon.has(p)) tracon.set(p, []); tracon.get(p).push(geo); }
     }
-    return { ap, alias: ref.alias, firs, firPrefix: ref.firPrefix, tracon, built: ref.built, list: [...ap.values()] };
+    // sector -> callsign group ("ML" for ML-BLA), for sectors that list their frequency
+    const secGroup = {};
+    for (const [k, ids] of Object.entries(ref.firPrefix)) { const m = k.match(/^([A-Z]{2,4})-[A-Z]{2,4}$/); if (m) for (const id of ids) secGroup[id] = secGroup[id] || m[1]; }
+    return { ap, alias: ref.alias, firs, firPrefix: ref.firPrefix, tracon, built: ref.built, list: [...ap.values()], secFreq: ref.secFreq || {}, secGroup };
   }
 
   function findAirport(code, P) {
@@ -117,6 +120,36 @@
       return { ...base, geos, label: geos[0].name, lat: (c[1] + c[3]) / 2, lon: (c[0] + c[2]) / 2 };
     }
     return { ...base, unresolved: true };
+  }
+
+  /* A Center controller often works neighbouring sectors too ("Extending BLA 132.2, MUN 132.6").
+     Adds: sectors named (by code or frequency) after words like "extending/covering", and sectors whose
+     fallback frequency is one this controller is working (e.g. "135.3* (122.6)" goes to whoever has 122.6). */
+  function extendCenter(cov, freq, atis, P) {
+    if (!cov || !cov.geos || !P.secFreq) return cov;
+    const group = cov.cs.split(/[-_]/)[0];
+    const ids = new Set(cov.geos.map(g => g.id));
+    const f3 = x => Math.round(parseFloat(x) * 1000);
+    const freqs = new Set();
+    if (freq) freqs.add(f3(freq));
+    for (const id of ids) if (P.secFreq[id]) freqs.add(f3(P.secFreq[id][0]));
+    const text = String(atis || "");
+    for (const m of text.matchAll(/\b(?:extend(?:ing|ed)?|covering|also covering|incl(?:uding)?|plus|top[- ]down)\b([^|]*)/gi)) {
+      for (const code of m[1].match(/\b[A-Z]{3}\b/g) || []) for (const id of P.firPrefix[group + "-" + code] || []) ids.add(id);
+      for (const fr of m[1].match(/\b1[1-3]\d\.\d{1,3}\b/g) || []) freqs.add(f3(fr));
+    }
+    for (let loop = 0; loop < 4; loop++) {
+      let added = false;
+      for (const [id, [prim, fb]] of Object.entries(P.secFreq)) {
+        if (ids.has(id) || P.secGroup[id] !== group) continue;
+        if (freqs.has(f3(prim)) || (fb && freqs.has(f3(fb)))) { ids.add(id); freqs.add(f3(prim)); added = true; }
+      }
+      for (const id of ids) if (P.secFreq[id]) freqs.add(f3(P.secFreq[id][0]));
+      if (!added) break;
+    }
+    const geos = [...ids].map(id => P.firs[id]).filter(Boolean);
+    if (geos.length > cov.geos.length) { cov.geos = geos; cov.extra = geos.length - 1; }
+    return cov;
   }
 
   // Events: their airports count as staffed for the event window.
@@ -335,6 +368,6 @@
     return n && n >= 12 ? (v || 0) / n : null;
   }
 
-  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, likelyCovs, usualTraffic, slotOf };
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

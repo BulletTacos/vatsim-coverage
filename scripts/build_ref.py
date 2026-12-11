@@ -147,7 +147,8 @@ for feat in gj["features"]:
     p = feat["properties"]
     bounds[p["id"]] = {"g": pack_geom(feat["geometry"], 0.02), "o": p.get("oceanic") == "1"}
 
-fir_names, fir_prefix = {}, {}
+fir_names, fir_prefix, sec_freq = {}, {}, {}
+FREQ = re.compile(r"(\d{3}\.\d{1,3})\*?\s*(?:\((\d{3}\.\d{1,3})\))?\s*$")
 def add_prefix(prefix, bid):
     if not prefix or bid not in bounds:
         return
@@ -162,6 +163,11 @@ for row in sections.get("FIRs", []):
     bid = bid or icao
     if bid in bounds and bid not in fir_names:
         fir_names[bid] = name
+        # Some regions (e.g. Australia) put the sector frequency in the name, and "123.75* (132.2)"
+        # means: when nobody staffs this sector, it is worked on 132.2 by its parent sector.
+        fm = FREQ.search(name)
+        if fm:
+            sec_freq[bid] = [float(fm.group(1)), float(fm.group(2)) if fm.group(2) else None]
     add_prefix(prefix, bid)
     add_prefix(icao, bid)
     add_prefix(icao.replace("-", "_"), bid)
@@ -208,6 +214,7 @@ out = {
     "firs": firs,
     "firPrefix": fir_prefix,
     "tracons": tracons,
+    "secFreq": sec_freq,
 }
 os.makedirs(os.path.dirname(out_file) or ".", exist_ok=True)
 with open(out_file, "w", encoding="utf-8") as f:
