@@ -40,6 +40,10 @@ button.ghost{background:transparent;color:var(--accent);border:1px solid var(--l
 body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none!important}
 .live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e03131;margin-right:6px;vertical-align:1px;animation:pulse 2s infinite}
 @keyframes pulse{50%{opacity:.3}}
+.kinds{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin-top:12px;font-size:14px}
+.kinds b{font-size:12px;color:var(--mute);font-weight:500}
+.kinds label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px;cursor:pointer;min-height:32px}
+.kinds input{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--accent)}
 .hint{font-size:13px;color:var(--mute);margin-top:10px}
 .hint b{color:var(--ink);font-family:var(--mono)}
 .status{font-size:12px;color:var(--mute)}
@@ -109,6 +113,12 @@ td.mono{font-family:var(--mono)}
       <option value="AF">Africa</option>
     </select></label>
     <button id="go" class="wide">Find routes</button>
+  </div>
+  <div class="kinds"><b>Count these controllers:</b>
+    <label><input type="checkbox" id="kCtr" checked>Center</label>
+    <label><input type="checkbox" id="kApp" checked>Approach / Departure</label>
+    <label><input type="checkbox" id="kLocal" checked>Tower / Ground / Clearance</label>
+    <label><input type="checkbox" id="kEvent" checked>Events</label>
   </div>
   <div class="hint" id="rangeHint"></div>
   <div class="status" id="status" style="margin-top:6px">Loading bookings…</div>
@@ -197,13 +207,16 @@ function setMode(m) {
   $("mNow").classList.toggle("on", m === "now"); $("mPlan").classList.toggle("on", m === "plan");
   save(); if (P) { if (m === "now" && !LIVE.loaded) loadLive().then(run); else run(); }
 }
-function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).value; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
+const CHK = ["kCtr","kApp","kLocal","kEvent"];
+for (const k of CHK) if (saved[k] != null) $(k).checked = saved[k];
+function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).value; for (const k of CHK) o[k] = $(k).checked; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
 
 function opts() {
   const a = AC.find(x => x.id === $("ac").value) || AC[0];
   return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
            overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
-           region: $("region").value, max: 10, ac: a };
+           region: $("region").value, max: 10, ac: a,
+           kinds: {ctr: $("kCtr").checked, app: $("kApp").checked, local: $("kLocal").checked, event: $("kEvent").checked} };
 }
 function updateHint() {
   const o = opts();
@@ -236,7 +249,7 @@ async function loadLive() {
   try {
     const f = await getJSON("https://data.vatsim.net/v3/vatsim-data.json", 6000);
     list = (f.controllers || []).filter(c => c.facility > 0 && /_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$/i.test(c.callsign || "") && c.frequency !== "199.998")
-      .map(c => ({callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
+      .map(c => ({cid: c.cid, callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
     when = Date.parse(f.general?.update_timestamp) || Date.now(); live = true;
   } catch (e) {}
   if (!list) {
@@ -448,6 +461,7 @@ $("go").addEventListener("click", async () => { if (MODE === "now") await loadLi
 $("mNow").addEventListener("click", () => setMode("now"));
 $("mPlan").addEventListener("click", () => setMode("plan"));
 $("ready").addEventListener("change", run);
+for (const k of CHK) $(k).addEventListener("change", () => { if (![...CHK].some(x => $(x).checked)) $(k).checked = true; run(); });
 document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
 $("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
 updateHint();

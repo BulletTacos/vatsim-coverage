@@ -55,11 +55,12 @@ for c in feed.get("controllers", []):
         continue
     key = f'{c.get("cid")}|{cs}|{logon.strftime("%Y-%m-%dT%H:%M:%SZ")}'
     current[key] = now_s
-    out.append({"callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    out.append({"cid": c.get("cid"), "callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "atis": " ".join(c.get("text_atis") or [])[:400]})
 
 state = load("state.json", {})
 stats = load("stats.json", {"callsign": {}, "type": {}})
+stats.setdefault("cid", {})
 ended = 0
 for key, last_seen in state.items():
     if key in current:
@@ -76,6 +77,10 @@ for key, last_seen in state.items():
     lst = stats["callsign"].setdefault(cs, [])
     lst.append(m)
     del lst[:-KEEP_PER_CALLSIGN]
+    # per controller (VATSIM ID only, no names): their own habits are the best predictor
+    pl = stats["cid"].setdefault(cid, [])
+    pl.append(m)
+    del pl[:-KEEP_PER_CALLSIGN]
     t = SUFFIX.search(cs).group(1)
     tl = stats["type"].setdefault(t, [])
     tl.append(m)

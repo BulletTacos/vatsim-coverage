@@ -168,7 +168,12 @@
     const range = rangeNm(o.tas, o.minutes, o.overhead);
     const lo = Math.max(10, range * (o.minFrac ?? 0.5)), hi = range * 1.05;
     const tEnd = o.t0 + (o.minutes + 30) * 60000;
-    const active = covs.filter(c => c.end > o.t0 - 30 * 60000 && c.start < tEnd);
+    // Which kinds of controller count (o.kinds = {ctr, app, local, event}; all on by default)
+    const K = Object.assign({ ctr: true, app: true, local: true, event: true }, o.kinds || {});
+    const active = covs.filter(c => c.end > o.t0 - 30 * 60000 && c.start < tEnd && (c.event ? K.event : K[c.kind]));
+    // Best an airport can score with the chosen kinds, so "Center only" can still reach 100%
+    const top = (K.local || K.event) ? 1 : K.app ? TOPDOWN.app[0] : TOPDOWN.ctr[0];
+    const norm = v => Math.min(1, v / top);
     const inRegion = a => !o.region || a.cont === o.region;
 
     let deps;
@@ -224,7 +229,7 @@
         if (c.lvl > 0) { hit++; for (const w of c.who) enWho.set(w.cs, w); }
       }
       const en = hit / n;
-      const score = Math.round(100 * (0.3 * p.d.cov.lvl + 0.3 * arr.lvl + 0.4 * en));
+      const score = Math.round(100 * (0.3 * norm(p.d.cov.lvl) + 0.3 * norm(arr.lvl) + 0.4 * en));
       const ncs = new Set([...p.d.cov.who, ...arr.who, ...enWho.values()].map(w => w.cs)).size;
       scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score, ncs });
     }
@@ -267,10 +272,12 @@
     const until = parseUntil(c.atis, now);
     if (until) return { end: until, src: "says so in their controller info", elapsed };
     if (bookingEnd && bookingEnd > now) return { end: bookingEnd, src: "their booking", elapsed };
+    const mine = c.cid != null && stats && stats.cid && stats.cid[c.cid] || [];
     const own = stats && stats.callsign && stats.callsign[cs] || [];
     const typ = stats && stats.type && stats.type[suf] || [];
     let list, src;
-    if (own.length >= 5) { list = own; src = `${own.length} past sessions on ${cs}`; }
+    if (mine.length >= 3) { list = mine; src = `this controller's last ${mine.length} sessions`; }
+    else if (own.length >= 5) { list = own; src = `${own.length} past sessions on ${cs}`; }
     else if (typ.length >= 20) { list = typ; src = `${typ.length} past ${POS_NAME[suf] || suf} sessions network-wide`; }
     else {
       // Session lengths are long-tailed: someone who has already been on a long time
