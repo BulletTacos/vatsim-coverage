@@ -50,7 +50,7 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .c-VFR{background:#2b8a3e}.c-MVFR{background:#1971c2}.c-IFR{background:#c92a2a}.c-LIFR{background:#ae3ec9}.c-{background:#868e96}
 .metar{font:11px var(--mono);color:var(--mute);overflow-wrap:anywhere;margin:-4px 0 8px}
 .tag2{font:600 11px var(--sans);padding:2px 7px;border-radius:99px;background:var(--okbg);color:var(--ok);margin-left:6px}
-.apl{display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:auto;transform:translate(-50%,-6px)}
+.apl{display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:auto;transform:translate(-50%,8px)}
 .apl .ic{font:700 11px var(--sans);color:#e9ecef;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap}
 .apl .bd{display:flex;gap:1px}
 .apl .bd i{font:700 10px/14px var(--sans);font-style:normal;width:14px;height:14px;text-align:center;border-radius:2px;color:#fff}
@@ -196,7 +196,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211j"></script>
+<script src="core.js?v=20261211k"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -522,7 +522,7 @@ function drawCoverage(active, t0) {
       + (a.atis ? `<i class="A">A</i>` : "") + (a.ev ? `<i class="E">E</i>` : "");
     const tip = [...a.pos.map(p => p.tip), a.ev ? `Event: ${esc(a.ev.event)} · ${esc(fmtRange(a.ev.start, a.ev.end))}` : "", a.atis ? "ATIS online" : ""].filter(Boolean).join("<hr style='margin:3px 0;border:0;border-top:1px solid #ccc'>");
     L.marker([a.lat, a.lon], {icon: L.divIcon({className: "", html: `<div class="apl"><span class="ic">${esc(a.icao)}</span><span class="bd">${badges}</span></div>`, iconSize: null})})
-      .bindTooltip(tip, {direction: "top", offset: [0, -14]}).addTo(covLayer);
+      .bindTooltip(tip, {direction: "top", offset: [0, 4]}).addTo(covLayer);
   }
 }
 // zoomed out: letter badges shrink to thin colored bars, like VATSIM Radar
@@ -537,7 +537,7 @@ function drawRoutes(sel) {
     if (r.pattern) { L.circleMarker([r.dep.lat, r.dep.lon], {radius: on ? 9 : 6, color: on ? "#ffffff" : "#8a8f8c", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(r.dep.icao)} ${esc(r.dep.name)}`, {permanent: on, direction: "top", offset: [0, -8]}).addTo(routeLayer).on("click", () => select(i)); return; }
     if (on) L.polyline(gcLine(r.dep, r.arr), {color: "#000", weight: 7, opacity: .45}).addTo(routeLayer);
     L.polyline(gcLine(r.dep, r.arr), {color: on ? "#ffffff" : "#8a8f8c", weight: on ? 3.5 : 2, opacity: on ? 1 : .5, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
-    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 6, color: "#ffffff", weight: 3, fillColor: "#1b1f1d", fillOpacity: 1}).bindTooltip(`${esc(a.name)}`, {permanent: true, direction: "bottom", offset: [0, 10], className: "rtname"}).addTo(routeLayer);
+    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 6, color: "#ffffff", weight: 3, fillColor: "#1b1f1d", fillOpacity: 1}).bindTooltip(`${esc(a.name)}`, {permanent: true, direction: "right", offset: [12, 0], className: "rtname"}).addTo(routeLayer);
   });
 }
 function select(i) {
