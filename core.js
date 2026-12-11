@@ -51,7 +51,7 @@
   // ---- reference data ----
   function prepare(ref) {
     const ap = new Map();
-    for (const a of ref.airports) ap.set(a[0], { icao: a[0], name: a[1], lat: a[2], lon: a[3], type: a[4], paved: a[5], rwy: a[6], cont: a[7] });
+    for (const a of ref.airports) ap.set(a[0], { icao: a[0], name: a[1], lat: a[2], lon: a[3], type: a[4], paved: a[5], rwy: a[6], cont: a[7], twr: a[8] === 1 });
     const firs = {};
     for (const [id, f] of Object.entries(ref.firs)) firs[id] = { id, name: f.n, g: f.g, bbox: bboxOf(f.g) };
     const tracon = new Map();
@@ -128,8 +128,14 @@
     }));
   }
 
-  // Coverage at a position and time. Returns {lvl 0..1, who:[covs]}
-  function coverageAt(lat, lon, icao, t, covs, enroute) {
+  /* Coverage at a position and time. Returns {lvl 0..1, who:[covs]}
+     At an airport: its own Tower/Ground/Clearance (or an event) = 1.0.
+     Approach or Center working "top-down" over it: they act as the missing tower, but only where
+     the airport has a tower in real life. At a non-towered field they can only give an IFR
+     clearance and release, and you self-announce on CTAF, so it counts for less. */
+  const TOPDOWN = { app: [0.85, 0.55], ctr: [0.7, 0.45] };
+  function coverageAt(lat, lon, icao, t, covs, enroute, towered) {
+    const ti = towered === false ? 1 : 0;
     let lvl = 0; const who = [];
     for (const c of covs) {
       if (t < c.start || t >= c.end) continue;
@@ -137,9 +143,9 @@
       if (c.kind === "local") { if (!enroute && icao && c.icao === icao) v = 1; }
       else if (c.kind === "app") {
         const hit = c.geo ? inGeom(lon, lat, c.geo) : distNm(lat, lon, c.circle.lat, c.circle.lon) <= c.circle.r;
-        if (hit) v = enroute ? 1 : 0.85;
+        if (hit) v = enroute ? 1 : TOPDOWN.app[ti];
       } else if (c.geos) {
-        for (const g of c.geos) if (inGeom(lon, lat, g)) { v = enroute ? 1 : 0.7; break; }
+        for (const g of c.geos) if (inGeom(lon, lat, g)) { v = enroute ? 1 : TOPDOWN.ctr[ti]; break; }
       }
       if (v > 0) { who.push(c); if (v > lvl) lvl = v; }
     }
@@ -169,12 +175,12 @@
     if (o.dep) {
       const d = findAirport(o.dep, P);
       if (!d) return { error: `Couldn't find airport ${o.dep}.`, range, routes: [] };
-      deps = [{ a: d, cov: coverageAt(d.lat, d.lon, d.icao, o.t0, active) }];
+      deps = [{ a: d, cov: coverageAt(d.lat, d.lon, d.icao, o.t0, active, false, d.twr) }];
     } else {
       deps = [];
       for (const a of P.list) {
         if (!inRegion(a) || !suitable(a, o)) continue;
-        const cov = coverageAt(a.lat, a.lon, a.icao, o.t0, active);
+        const cov = coverageAt(a.lat, a.lon, a.icao, o.t0, active, false, a.twr);
         if (cov.lvl > 0) deps.push({ a, cov });
       }
       deps.sort((x, y) => (y.cov.lvl - x.cov.lvl) || (y.a.type % 3 - x.a.type % 3) || (y.cov.who.length - x.cov.who.length));
@@ -185,7 +191,7 @@
     const arrs = [];
     for (const a of P.list) {
       if (!suitable(a, o) || (!o.dep && !inRegion(a))) continue;
-      const cov = coverageAt(a.lat, a.lon, a.icao, tArrGuess, active);
+      const cov = coverageAt(a.lat, a.lon, a.icao, tArrGuess, active, false, a.twr);
       if (cov.lvl > 0) arrs.push({ a, cov });
     }
 
@@ -195,7 +201,7 @@
       if (r.a.icao === d.a.icao) continue;
       const dist = distNm(d.a.lat, d.a.lon, r.a.lat, r.a.lon);
       if (dist < lo || dist > hi) continue;
-      pairs.push({ d, r, dist, q: d.cov.lvl + r.cov.lvl + (r.a.type % 3) * 0.02 + dist / hi * 0.05 });
+      pairs.push({ d, r, dist, q: d.cov.lvl + r.cov.lvl + (r.a.type % 3) * 0.02 + d.cov.who.length * 0.01 + r.cov.who.length * 0.01 + dist / hi * 0.05 });
     }
     pairs.sort((x, y) => y.q - x.q);
 
@@ -203,7 +209,7 @@
     for (const p of pairs.slice(0, 4000)) {
       const mins = estMinutes(p.dist, o.tas, o.overhead);
       const tArr = o.t0 + mins * 60000;
-      const arr = coverageAt(p.r.a.lat, p.r.a.lon, p.r.a.icao, tArr, active);
+      const arr = coverageAt(p.r.a.lat, p.r.a.lon, p.r.a.icao, tArr, active, false, p.r.a.twr);
       const n = Math.max(4, Math.min(24, Math.round(p.dist / 20)));
       let hit = 0; const enWho = new Map();
       for (let i = 1; i <= n; i++) {
@@ -214,9 +220,10 @@
       }
       const en = hit / n;
       const score = Math.round(100 * (0.3 * p.d.cov.lvl + 0.3 * arr.lvl + 0.4 * en));
-      scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score });
+      const ncs = new Set([...p.d.cov.who, ...arr.who, ...enWho.values()].map(w => w.cs)).size;
+      scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score, ncs });
     }
-    scored.sort((x, y) => (y.score - x.score) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
+    scored.sort((x, y) => (y.score - x.score) || (y.ncs - x.ncs) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
 
     const out = [], perDep = {}, perArr = {};
     for (const s of scored) {

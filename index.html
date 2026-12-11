@@ -363,6 +363,12 @@ const whoList = (list, t) => {
     : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtT(c.start))}–${esc(fmtT(c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
 };
 const pct = v => Math.round(v * 100);
+const svc = (cov, a) => {
+  if (!cov.lvl || cov.lvl >= 1) return "";
+  const by = cov.who.some(w => w.kind === "app") ? "Approach" : "Center";
+  return a.twr ? `<br><small>${by} working top-down as the tower</small>`
+               : `<br><small>Non-towered field: ${by} gives your IFR clearance; self-announce on CTAF</small>`;
+};
 function render(res, o) {
   ROUTES = res.routes || [];
   if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
@@ -382,9 +388,9 @@ function render(res, o) {
       <span class="score ${cls}">${r.score}% covered</span></div>
       <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
       <div class="legs">
-        <div class="leg"><span class="k">Departure</span><div class="bar"><i style="width:${pct(r.depCov.lvl)}%"></i></div><span class="who">${whoList(r.depCov.who, r.t0)}</span></div>
+        <div class="leg"><span class="k">Departure</span><div class="bar"><i style="width:${pct(r.depCov.lvl)}%"></i></div><span class="who">${whoList(r.depCov.who, r.t0)}${svc(r.depCov, r.dep)}</span></div>
         <div class="leg"><span class="k">En route ${pct(r.enroute)}%</span><div class="bar"><i style="width:${pct(r.enroute)}%"></i></div><span class="who">${whoList(r.enWho, r.t0)}</span></div>
-        <div class="leg"><span class="k">Arrival</span><div class="bar"><i style="width:${pct(r.arrCov.lvl)}%"></i></div><span class="who">${whoList(r.arrCov.who, r.tArr)}</span></div>
+        <div class="leg"><span class="k">Arrival</span><div class="bar"><i style="width:${pct(r.arrCov.lvl)}%"></i></div><span class="who">${whoList(r.arrCov.who, r.tArr)}${svc(r.arrCov, r.arr)}</span></div>
       </div>
       <div class="links"><a href="${esc(sb)}" target="_blank" rel="noopener">Plan in SimBrief</a><a href="https://skyvector.com/airport/${esc(r.arr.icao)}" target="_blank" rel="noopener">${esc(r.arr.icao)} on SkyVector</a></div>
     </div>`;

@@ -102,6 +102,13 @@ with open(os.path.join(oa_dir, "runways.csv"), encoding="utf-8") as f:
         if PAVED.search(r["surface"] or ""):
             a[0] = max(a[0], length)
 
+towered = set()
+with open(os.path.join(oa_dir, "airport-frequencies.csv"), encoding="utf-8") as f:
+    for r in csv.DictReader(f):
+        t = (r["type"] or "").upper()
+        if t in ("TWR", "GND", "ATCT") or "TOWER" in (r["description"] or "").upper():
+            towered.add(r["airport_ref"])
+
 TYPE = {"small_airport": 0, "medium_airport": 1, "large_airport": 2}
 
 airports, seen, alias = [], set(), {}
@@ -127,7 +134,8 @@ for row in sections.get("Airports", []):
     t = TYPE.get(o["type"], 3) if o else 3
     paved, anylen = rwy.get(o["ref"], [0, 0]) if o else (0, 0)
     cont = o["cont"] if o else ""
-    airports.append([icao, name.strip(), round(la, 4), round(lo, 4), t, paved, anylen, cont])
+    twr = 1 if o and (o["ref"] in towered or t == 2) else 0
+    airports.append([icao, name.strip(), round(la, 4), round(lo, 4), t, paved, anylen, cont, twr])
     if lid and lid != icao and lid not in alias:
         alias[lid] = icao
 
