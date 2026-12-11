@@ -176,6 +176,27 @@ for a, (g, i) in traffic.items():
     if a in AP:
         d = pat["ap"].setdefault(a, {})
         d[slot] = d.get(slot, 0) + g + i
+pat.setdefault("seen", {})
+for cs in {o["callsign"] for o in out}:
+    pat["seen"][cs] = now_s[:10]
+# Keep the patterns current: once a week every count (and the sample totals) shrinks by a quarter,
+# so recent weeks matter most and someone who stops controlling fades below "usually on" in about
+# 3 weeks. Positions nobody has used in 6 weeks are removed outright.
+DECAY, FORGET_DAYS = 0.75, 42
+last = pat.get("decayed")
+if not last:
+    pat["decayed"] = now_s
+elif (now - datetime.datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)).days >= 7:
+    cutoff = (now - datetime.timedelta(days=FORGET_DAYS)).strftime("%Y-%m-%d")
+    for cs in [c for c, d in pat["seen"].items() if d < cutoff]:
+        pat["cs"].pop(cs, None); pat["seen"].pop(cs, None)
+    for group in (pat["cs"], pat["ap"]):
+        for k in list(group):
+            d = {sl: round(v * DECAY, 2) for sl, v in group[k].items() if v * DECAY >= 0.5}
+            if d: group[k] = d
+            else: group.pop(k)
+    pat["samples"] = {sl: round(v * DECAY, 2) for sl, v in pat["samples"].items()}
+    pat["decayed"] = now_s
 pat["updated"] = now_s
 
 for name, obj in (("state.json", current), ("stats.json", stats), ("patterns.json", pat),
