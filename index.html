@@ -13,10 +13,13 @@
   --accent:#1f5f8b; --ok:#1d7a46; --okbg:#e3f3e9; --warn:#a46200; --warnbg:#fdf1dc; --bad:#b3261e; --badbg:#fbe4e2;
   --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace; --sans:"IBM Plex Sans",system-ui,Segoe UI,Arial,sans-serif;
 }
-@media (prefers-color-scheme:dark){:root{
+:root[data-theme=dark]{color-scheme:dark;
   --bg:#121514; --card:#1b1f1d; --ink:#e7ebe8; --mute:#9aa49f; --line:#2f3532; --field:#232826;
   --accent:#6fb3e0; --ok:#5fcf8c; --okbg:#173225; --warn:#f0b450; --warnbg:#3a2c12; --bad:#ff8a80; --badbg:#3d1a18;
-}}
+}
+.theme{margin-left:auto;display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.theme button{background:transparent;color:var(--ink);border-radius:0;font-weight:500;min-height:32px;padding:0 12px;font-size:13px}
+.theme button.on{background:var(--accent);color:#fff;font-weight:600}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
 header{padding:18px 20px 10px;max-width:1700px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
@@ -118,9 +121,11 @@ td.mono{font-family:var(--mono)}
 </style>
 </head>
 <body>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("vcpTheme") || "dark"; } catch (e) { document.documentElement.dataset.theme = "dark"; }</script>
 <header>
   <h1>VATSIM Coverage Planner</h1>
   <span class="sub">Pick when you want to fly and it finds the route with the most booked ATC. All times are Mountain.</span>
+  <span class="theme" role="group" aria-label="Theme"><button id="thLight" type="button">Light</button><button id="thDark" type="button">Dark</button></span>
 </header>
 <div class="wrap">
 
@@ -470,8 +475,18 @@ $("strip").addEventListener("click", e => {
 
 // ---------- map ----------
 const map = L.map("map", {worldCopyJump: true}).setView([39.5, -98], 4);
-const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${dark ? "World_Dark_Gray_Base" : "World_Light_Gray_Base"}/MapServer/tile/{z}/{y}/{x}`, {maxZoom: 16, attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"}).addTo(map);
+// Light / Dark switch (remembered); the map tiles switch with it
+const tileUrl = d => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${d ? "World_Dark_Gray_Base" : "World_Light_Gray_Base"}/MapServer/tile/{z}/{y}/{x}`;
+const tiles = L.tileLayer(tileUrl(document.documentElement.dataset.theme === "dark"), {maxZoom: 16, attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"}).addTo(map);
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("vcpTheme", t); } catch (e) {}
+  $("thLight").classList.toggle("on", t === "light"); $("thDark").classList.toggle("on", t === "dark");
+  tiles.setUrl(tileUrl(t === "dark"));
+}
+$("thLight").addEventListener("click", () => setTheme("light"));
+$("thDark").addEventListener("click", () => setTheme("dark"));
+setTheme(document.documentElement.dataset.theme);
 const covLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
 // same look as VATSIM Radar: green Centers, orange-red Approach, D/G/T/A letter badges at airports
 const COL = {ctr: "#6abf69", app: "#ff6b4a", local: "#e03131"};
@@ -544,7 +559,8 @@ function select(i) {
   document.querySelectorAll(".route").forEach((el, k) => el.classList.toggle("sel", k === i));
   drawRoutes(i);
   map.invalidateSize();
-  const r = ROUTES[i]; if (r) { if (r.pattern) map.setView([r.dep.lat, r.dep.lon], 9); else map.fitBounds(L.latLngBounds([[r.dep.lat, r.dep.lon], [r.arr.lat, r.arr.lon]]).pad(.35)); }
+  // keep your zoom level; just center the route (its midpoint) so zooming in goes straight to it
+  const r = ROUTES[i]; if (r) map.panTo(r.pattern ? [r.dep.lat, r.dep.lon] : VC.interp(r.dep.lat, r.dep.lon, r.arr.lat, r.arr.lon, 0.5));
 }
 
 // ---------- weather ----------
