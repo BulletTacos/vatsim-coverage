@@ -133,6 +133,7 @@ td.mono{font-family:var(--mono)}
     </select></label>
     <button id="go" class="wide">Find routes</button>
   </div>
+  <div class="kinds"><label title="Find a staffed Tower to practice touch-and-goes; the whole session must be covered"><input type="checkbox" id="pattern"><b style="color:var(--ink);font-size:14px;font-weight:600">Closed traffic (pattern work)</b></label></div>
   <div class="kinds"><b>Count these controllers:</b>
     <label><input type="checkbox" id="kCtr" checked>Center</label>
     <label><input type="checkbox" id="kApp" checked>Approach / Departure</label>
@@ -171,7 +172,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211c"></script>
+<script src="core.js?v=20261211f"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -227,7 +228,7 @@ function setMode(m) {
   $("mNow").classList.toggle("on", m === "now"); $("mPlan").classList.toggle("on", m === "plan");
   save(); if (P) { if (m === "now" && !LIVE.loaded) loadLive().then(run); else run(); }
 }
-const CHK = ["kCtr","kApp","kLocal","kEvent","kUsual"];
+const CHK = ["kCtr","kApp","kLocal","kEvent","kUsual","pattern"];
 for (const k of CHK) if (saved[k] != null) $(k).checked = saved[k];
 function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).value; for (const k of CHK) o[k] = $(k).checked; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
 
@@ -236,11 +237,12 @@ function opts() {
   return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
            overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
            region: $("region").value, max: 10, ac: a,
-           extra: extraScore,
+           extra: extraScore, pattern: $("pattern").checked,
            kinds: {ctr: $("kCtr").checked, app: $("kApp").checked, local: $("kLocal").checked, event: $("kEvent").checked} };
 }
 function updateHint() {
   const o = opts();
+  if (o.pattern) { $("rangeHint").innerHTML = `Looking for an airport with a Tower (or a controller working top-down as one) for your whole <b>${o.minutes} min</b> of pattern work, then ${$("wxPref").value === "ifr" ? "IFR" : "VFR"} weather and quiet traffic.${o.minRwy ? ` Runway at least ${o.minRwy.toLocaleString()} ft${o.paved ? " paved" : ""}.` : ""}`; return; }
   const r = VC.rangeNm(o.tas, o.minutes, o.overhead);
   $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes from <b>${Math.round(r*0.5)}</b> to <b>${Math.round(r*1.05)} nm</b> are considered.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
 }
@@ -436,6 +438,7 @@ function drawRoutes(sel) {
   routeLayer.clearLayers();
   ROUTES.forEach((r, i) => {
     const on = i === sel;
+    if (r.pattern) { L.circleMarker([r.dep.lat, r.dep.lon], {radius: on ? 9 : 6, color: on ? "#b3261e" : "#5d6661", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(r.dep.icao)} ${esc(r.dep.name)}`, {permanent: on, direction: "top", offset: [0, -8]}).addTo(routeLayer).on("click", () => select(i)); return; }
     L.polyline(gcLine(r.dep, r.arr), {color: on ? "#b3261e" : "#5d6661", weight: on ? 4 : 2, opacity: on ? 1 : .55, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
     if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 7, color: "#b3261e", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(a.icao)} ${esc(a.name)}`, {permanent: true, direction: "top", offset: [0, -8]}).addTo(routeLayer);
   });
@@ -444,7 +447,7 @@ function select(i) {
   document.querySelectorAll(".route").forEach((el, k) => el.classList.toggle("sel", k === i));
   drawRoutes(i);
   map.invalidateSize();
-  const r = ROUTES[i]; if (r) map.fitBounds(L.latLngBounds([[r.dep.lat, r.dep.lon], [r.arr.lat, r.arr.lon]]).pad(.35));
+  const r = ROUTES[i]; if (r) { if (r.pattern) map.setView([r.dep.lat, r.dep.lon], 9); else map.fitBounds(L.latLngBounds([[r.dep.lat, r.dep.lon], [r.arr.lat, r.arr.lon]]).pad(.35)); }
 }
 
 // ---------- weather ----------
@@ -454,6 +457,8 @@ function wxLine(r) {
   if (!d && !a) return "";
   const b = (icao, m) => m ? `<span><span class="cat c-${esc(m[0])}">${esc(m[0] || "?")}</span>${esc(icao)}</span>` : `<span>${esc(icao)}: no METAR</span>`;
   const practice = $("wxPref").value === "ifr" && a && /IFR/.test(a[0]) ? `<span class="tag2">Good for approach practice</span>` : "";
+  if (r.pattern) return `<div class="wx">${MODE === "now" ? "Weather now:" : "Current weather (not a forecast):"} ${b(r.dep.icao, d)}</div>
+    <div class="metar">${d ? esc(d[1]) : ""}</div>`;
   return `<div class="wx">${MODE === "now" ? "Weather now:" : "Current weather (not a forecast):"} ${b(r.dep.icao, d)} ${b(r.arr.icao, a)}${practice}</div>
     <div class="metar">${[d, a].filter(Boolean).map(m => esc(m[1])).join("<br>")}</div>`;
 }
@@ -461,6 +466,7 @@ function wxLine(r) {
 function extraScore(r) {
   let x = 0;
   const wp = $("wxPref").value, tp = $("trPref").value;
+  if (r.pattern && wp !== "ifr") { const c = (wxOf(r.dep.icao) || [""])[0]; x -= c === "LIFR" ? 40 : c === "IFR" ? 30 : c === "MVFR" ? 8 : 0; }
   if (wp) {
     const d = (wxOf(r.dep.icao) || [""])[0], a = (wxOf(r.arr.icao) || [""])[0];
     if (wp === "vfr") { for (const c of [d, a]) x -= c === "LIFR" ? 20 : c === "IFR" ? 15 : c === "MVFR" ? 5 : 0; }
@@ -470,7 +476,8 @@ function extraScore(r) {
     }
   }
   if (tp) {
-    const t = ((trafficAt(r.dep.icao, r.t0) || {}).total || 0) + ((trafficAt(r.arr.icao, r.tArr) || {}).total || 0);
+    const t = r.pattern ? ((trafficAt(r.dep.icao, r.t0) || {}).total || 0) * 2
+      : ((trafficAt(r.dep.icao, r.t0) || {}).total || 0) + ((trafficAt(r.arr.icao, r.tArr) || {}).total || 0);
     x += tp === "busy" ? Math.min(8, t) : -Math.min(10, t * 1.5);
   }
   return x;
@@ -498,14 +505,29 @@ function render(res, o) {
   if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
   if (!ROUTES.length) {
     if (MODE === "now" && LIVE.error) { $("results").innerHTML = `<div class="msg">${esc(LIVE.error)}</div>`; drawRoutes(-1); return; }
+    if (o.pattern) { $("results").innerHTML = `<div class="msg">No staffed Tower for the whole ${o.minutes} min starting ${esc(fmtT(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " at " + esc(o.dep) : ""}. Try a shorter session, a wider region${MODE === "plan" ? ", or another time on the chart" : ""}.</div>`; drawRoutes(-1); return; }
     $("results").innerHTML = `<div class="msg">No routes with ${MODE === "now" ? "controllers online" : "booked ATC"} at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. ${MODE === "now" ? "Try a wider region, a longer flight time, or leave the departure blank." : "Try a taller bar on the chart above, a wider region, or leave the departure blank."}</div>`;
     drawRoutes(-1); return;
   }
   const head = MODE === "now"
     ? `Best ${ROUTES.length} routes if you take off at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${Math.round((o.t0 - Date.now()) / 60000)} min from now`
     : `Best ${ROUTES.length} routes for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}`;
-  $("results").innerHTML = `<div class="status" style="margin-bottom:8px">${head}</div>` + ROUTES.map((r, i) => {
+  $("results").innerHTML = `<div class="status" style="margin-bottom:8px">${o.pattern ? head.replace("routes", "airports for closed traffic").replace("if you take off", "starting").replace("for takeoff", "starting") : head}</div>` + ROUTES.map((r, i) => {
     const cls = r.score >= 80 ? "s-hi" : r.score >= 55 ? "s-mid" : "s-lo";
+    if (r.pattern) {
+      const tr = trText(r.dep.icao, trafficAt(r.dep.icao, r.t0));
+      return `<div class="route" data-i="${i}">
+      <div class="rh"><div><div class="pair">${esc(r.dep.icao)} · closed traffic</div><div class="names">${esc(r.dep.name)}</div></div>
+      <span class="score ${cls}">${r.score}% covered</span></div>
+      <div class="facts"><span>${r.mins} min of patterns</span><span>${esc(fmtT(r.t0))}–${esc(fmtT(r.tArr))}</span><span>Longest runway ${r.dep.rwy ? r.dep.rwy.toLocaleString() + " ft" : "?"}</span></div>
+      ${wxLine(r)}
+      ${tr ? `<div class="wx">Traffic: ${tr}</div>` : ""}
+      <div class="legs">
+        <div class="leg"><span class="k">Whole session</span><div class="bar"><i style="width:${pct(r.depCov.lvl)}%"></i></div><span class="who">${whoList(r.depCov.who, r.tArr)}${svc(r.depCov, r.dep)}</span></div>
+      </div>
+      <div class="links"><a href="https://skyvector.com/airport/${esc(r.dep.icao)}" target="_blank" rel="noopener">${esc(r.dep.icao)} on SkyVector</a></div>
+    </div>`;
+    }
     const sb = `https://dispatch.simbrief.com/options/custom?orig=${r.dep.icao}&dest=${r.arr.icao}${o.ac.id !== "CUSTOM" ? "&type=" + o.ac.id : ""}`;
     return `<div class="route" data-i="${i}">
       <div class="rh"><div><div class="pair">${esc(r.dep.icao)} → ${esc(r.arr.icao)}</div><div class="names">${esc(r.dep.name)} to ${esc(r.arr.name)}</div></div>
@@ -544,7 +566,7 @@ function run() {
   $("results").innerHTML = `<div class="status">Searching…</div>`;
   setTimeout(() => {
     const covs = runCovs();
-    const res = VC.findRoutes(o, P, covs);
+    const res = o.pattern ? VC.findPatternSpots(o, P, covs) : VC.findRoutes(o, P, covs);
     $("status").innerHTML = MODE === "now"
       ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · refreshes every 2 min${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
       : esc((META.text || "") + (META.learn || ""));
@@ -570,6 +592,14 @@ $("mPlan").addEventListener("click", () => setMode("plan"));
 $("ready").addEventListener("change", run);
 for (const k of CHK) $(k).addEventListener("change", () => { if (!["kCtr","kApp","kLocal","kEvent"].some(x => $(x).checked)) $(k).checked = true; drawStrip(); run(); });
 for (const k of ["wxPref","trPref"]) $(k).addEventListener("change", run);
+function syncPattern() {
+  const on = $("pattern").checked;
+  if (on) $("trPref").value = "quiet";
+  $("trPref").disabled = on;
+  $("trPref").title = on ? "Closed traffic always looks for quiet airports" : "";
+}
+$("pattern").addEventListener("change", () => { syncPattern(); run(); });
+syncPattern();
 document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
 $("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
 updateHint();

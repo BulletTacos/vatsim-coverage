@@ -326,6 +326,38 @@
     return { end: now + rem * 60000, src, elapsed };
   }
 
+  /* Closed traffic: one airport, staffed for the session. Coverage is the average over the session
+     (5 checks from start to end), so a Tower leaving halfway scores about half; it must be on at the start. Only airports with a
+     Tower online, or a real-world tower worked top-down by Approach/Center, qualify. */
+  function findPatternSpots(o, P, covs) {
+    const K = Object.assign({ ctr: true, app: true, local: true, event: true }, o.kinds || {});
+    const tEnd = o.t0 + (o.minutes + 15) * 60000;
+    const active = covs.filter(c => c.end > o.t0 - 30 * 60000 && c.start < tEnd && (c.event ? K.event : K[c.kind]));
+    const top = (K.local || K.event) ? 1 : K.app ? TOPDOWN.app[0] : TOPDOWN.ctr[0];
+    let cands;
+    if (o.dep) { const d = findAirport(o.dep, P); if (!d) return { error: `Couldn't find airport ${o.dep}.`, routes: [] }; cands = [d]; }
+    else cands = P.list.filter(a => (!o.region || a.cont === o.region) && suitable(a, o));
+    const times = [0, 0.25, 0.5, 0.75, 1].map(f => o.t0 + f * o.minutes * 60000);
+    const out = [];
+    for (const a of cands) {
+      const cs = times.map(t => coverageAt(a.lat, a.lon, a.icao, t, active, false, a.twr));
+      const hasLocal = cs[0].who.some(w => w.kind === "local");
+      if (!o.dep && !a.twr && !hasLocal) continue;          // no tower = no pattern clearances
+      if (cs[0].lvl <= 0) continue;
+      const lvl = cs.reduce((n, c) => n + c.lvl, 0) / cs.length;
+      const who = new Map(); for (const c of cs) for (const w of c.who) who.set(w.cs, w);
+      const cov = { lvl, who: [...who.values()] };
+      // a real Tower for at least half the session ranks ahead of Center/Approach working top-down
+      const towerFrac = cs.filter(c => c.who.some(w => w.kind === "local")).length / cs.length;
+      out.push({ dep: a, arr: a, dist: 0, mins: o.minutes, t0: o.t0, tArr: o.t0 + o.minutes * 60000, depCov: cov, arrCov: cov,
+                 enroute: 1, enWho: [], score: Math.round(100 * Math.min(1, lvl / top)), ncs: who.size, pattern: true, towerFrac });
+    }
+    if (o.extra) for (const r of out) r.bonus = o.extra(r) || 0;
+    for (const r of out) r.bonus = (r.bonus || 0) + (r.towerFrac >= 0.5 ? 25 : 0);
+    out.sort((x, y) => ((y.score + y.bonus) - (x.score + x.bonus)) || (y.towerFrac - x.towerFrac) || (y.dep.type % 3 - x.dep.type % 3));
+    return { routes: out.slice(0, o.max || 10), active };
+  }
+
   // local wall time in a time zone -> UTC ms
   function zonedToUtc(y, mo, d, h, mi, tz) {
     let guess = Date.UTC(y, mo - 1, d, h, mi);
@@ -368,6 +400,6 @@
     return n && n >= 12 ? (v || 0) / n : null;
   }
 
-  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, findPatternSpots, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);
