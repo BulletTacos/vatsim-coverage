@@ -231,6 +231,44 @@
     return { range, lo, hi, routes: out, depCount: deps.length, arrCount: arrs.length, active };
   }
 
+
+  // ---- live controllers: how much longer will they likely stay? ----
+  const DEFAULT_MIN = { CTR: 150, FSS: 150, APP: 120, DEP: 120, TWR: 120, GND: 90, DEL: 90, RMP: 90 };
+  const median = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+
+  // "online until 2300z", "till 23:30 UTC", "until 0200Z" in the controller info
+  function parseUntil(text, now) {
+    if (!text) return null;
+    const m = String(text).match(/\b(?:until|till|til|thru|through|to)\s+(\d{1,2})[:.]?(\d{2})?\s*(?:z|utc|zulu)\b/i);
+    if (!m) return null;
+    const d = new Date(now), h = +m[1], mi = +(m[2] || 0);
+    if (h > 24 || mi > 59) return null;
+    let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, mi);
+    if (t < now - 10 * 60000) t += 86400000;
+    return t - now > 10 * 3600000 ? null : t;
+  }
+
+  /* c = {callsign, logon, atis}; stats = {callsign:{cs:[mins]}, type:{TWR:[mins]}}; bookingEnd = ms or null */
+  function estimateEnd(c, stats, now, bookingEnd) {
+    const cs = String(c.callsign).toUpperCase(), suf = cs.split("_").pop();
+    const logon = parseUTC(c.logon), elapsed = Math.max(0, (now - logon) / 60000);
+    const until = parseUntil(c.atis, now);
+    if (until) return { end: until, src: "says so in their controller info", elapsed };
+    if (bookingEnd && bookingEnd > now) return { end: bookingEnd, src: "their booking", elapsed };
+    const own = stats && stats.callsign && stats.callsign[cs] || [];
+    const typ = stats && stats.type && stats.type[suf] || [];
+    let list, src;
+    if (own.length >= 5) { list = own; src = `${own.length} past sessions on ${cs}`; }
+    else if (typ.length >= 20) { list = typ; src = `${typ.length} past ${POS_NAME[suf] || suf} sessions network-wide`; }
+    else {
+      const rem = Math.max(20, (DEFAULT_MIN[suf] || 120) - elapsed);
+      return { end: now + rem * 60000, src: "a typical session length (still learning)", elapsed };
+    }
+    const longer = list.filter(d => d > elapsed).map(d => d - elapsed);
+    const rem = longer.length >= 3 ? Math.max(10, median(longer)) : 15;
+    return { end: now + rem * 60000, src, elapsed };
+  }
+
   // local wall time in a time zone -> UTC ms
   function zonedToUtc(y, mo, d, h, mi, tz) {
     let guess = Date.UTC(y, mo - 1, d, h, mi);
@@ -243,6 +281,6 @@
     return guess;
   }
 
-  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME };
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

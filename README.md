@@ -5,6 +5,7 @@ Pick a date and takeoff time (Mountain time), an aircraft and how long you want 
 Live site: https://bullettacos.github.io/vatsim-coverage/
 
 ## How it works
+- **Right now** mode reads the live VATSIM controller list (directly, or from the `live` branch that a GitHub Action refreshes every 5 minutes). Each controller's likely sign-off time comes from their controller info ("online until 2300z"), their booking, or how long past sessions on that position lasted. The Action records every finished session in `stats.json` on the `live` branch, so the estimates improve over time.
 - `data/bookings.json` and `data/events.json` are refreshed every 30 minutes by a GitHub Action from VATSIM's ATC booking API and events calendar. The page also tries VATSIM directly first.
 - `data/ref.json` (airports, Center and Approach airspace) is rebuilt every Monday from the [VAT-Spy Data Project](https://github.com/vatsimnetwork/vatspy-data-project), the [SimAware TRACON Project](https://github.com/vatsimnetwork/simaware-tracon-project) and [OurAirports](https://ourairports.com/).
 - Scoring: 30% departure coverage, 30% arrival coverage, 40% of the route under an active Center or Approach. Own Tower/Ground/Clearance (or an event) counts fully at an airport; Approach overhead counts 85%, Center 70%.

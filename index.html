@@ -34,6 +34,12 @@ input[type=number]{font-family:var(--mono)}
 button{font:600 15px var(--sans);min-height:42px;padding:0 18px;border-radius:7px;border:0;background:var(--accent);color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.modes{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
+.modes button{background:transparent;color:var(--ink);border-radius:0;font-weight:500;min-height:40px}
+.modes button.on{background:var(--accent);color:#fff;font-weight:600}
+body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none!important}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e03131;margin-right:6px;vertical-align:1px;animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.3}}
 .hint{font-size:13px;color:var(--mute);margin-top:10px}
 .hint b{color:var(--ink);font-family:var(--mono)}
 .status{font-size:12px;color:var(--mute)}
@@ -83,9 +89,11 @@ td.mono{font-family:var(--mono)}
 <div class="wrap">
 
 <section class="card">
+  <div class="modes" role="group" aria-label="When"><button id="mNow" type="button"><span class="live-dot"></span>Right now</button><button id="mPlan" type="button">Plan ahead</button></div>
   <div class="form">
-    <label>Date<input type="date" id="date"></label>
-    <label>Takeoff time (Mountain)<input type="time" id="time" step="900"></label>
+    <label class="plan-only">Date<input type="date" id="date"></label>
+    <label class="plan-only">Takeoff time (Mountain)<input type="time" id="time" step="900"></label>
+    <label class="now-only">Ready to take off in (min)<input type="number" id="ready" min="0" max="180" step="5" value="20"></label>
     <label class="wide">Aircraft<select id="ac"></select></label>
     <label>Cruise speed (kt TAS)<input type="number" id="tas" min="50" max="600" step="5"></label>
     <label>Time in the air (min)<input type="number" id="mins" min="15" max="600" step="5" value="60"></label>
@@ -105,7 +113,7 @@ td.mono{font-family:var(--mono)}
   <div class="status" id="status" style="margin-top:6px">Loading bookings…</div>
 </section>
 
-<section class="card">
+<section class="card plan-only">
   <h2 id="stripTitle">Booked positions through the day</h2>
   <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
   <div class="axis" id="axis"></div>
@@ -128,7 +136,7 @@ td.mono{font-family:var(--mono)}
   </div>
 </div>
 
-<p class="status" style="margin-top:20px">Bookings come from VATSIM's ATC booking system and events calendar, refreshed every 30 minutes. Booking is optional, so there may be more controllers online than shown. Center and Approach areas come from the VAT-Spy and SimAware TRACON projects. For flight simulation only.</p>
+<p class="status" style="margin-top:20px">"Right now" uses the live VATSIM controller list. How long each controller will likely stay is estimated from their controller info ("online until 2300z"), their booking, or how long sessions on that position have lasted before, which the site records automatically every 5 minutes. Bookings come from VATSIM's ATC booking system and events calendar, refreshed every 30 minutes. Booking is optional, so there may be more controllers online than shown. Center and Approach areas come from the VAT-Spy and SimAware TRACON projects. For flight simulation only.</p>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -173,7 +181,7 @@ function chosenT0() {
 }
 
 // ---------- saved settings ----------
-const KEYS = ["ac","tas","mins","dep","region"];
+const KEYS = ["ac","tas","mins","dep","region","ready"];
 let saved = {}; try { saved = JSON.parse(localStorage.getItem("vcp") || "{}"); } catch (e) {}
 for (const k of KEYS) if (saved[k] != null) $(k).value = saved[k];
 if (!saved.ac) $("ac").value = "C172";
@@ -182,11 +190,17 @@ const now = mtParts(Date.now());
 $("date").value = `${now.year}-${now.month}-${now.day}`;
 $("time").value = `${String((+now.hour + 1) % 24).padStart(2,"0")}:00`;
 if (+now.hour === 23) { const t = mtParts(Date.now() + 3600e3); $("date").value = `${t.year}-${t.month}-${t.day}`; }
-function save() { const o = {}; for (const k of KEYS) o[k] = $(k).value; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
+let MODE = saved.mode || "now";
+function setMode(m) {
+  MODE = m; document.body.classList.toggle("now", m === "now");
+  $("mNow").classList.toggle("on", m === "now"); $("mPlan").classList.toggle("on", m === "plan");
+  save(); if (P) { if (m === "now" && !LIVE.loaded) loadLive().then(run); else run(); }
+}
+function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).value; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
 
 function opts() {
   const a = AC.find(x => x.id === $("ac").value) || AC[0];
-  return { t0: chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
+  return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
            overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
            region: $("region").value, max: 10, ac: a };
 }
@@ -213,6 +227,42 @@ async function loadEvents() {
   try { const live = await getJSON("https://my.vatsim.net/api/v2/events/latest", 6000); return live.data || []; } catch (e) {}
   try { return (await getJSON("data/events.json")).events || []; } catch (e) { return []; }
 }
+// ---------- live controllers ----------
+const RAW = "https://raw.githubusercontent.com/BulletTacos/vatsim-coverage/live/";
+let LIVE = {loaded: false, covs: [], online: new Set(), when: 0, live: false, error: ""};
+async function loadLive() {
+  let list = null, when = 0, live = false, stats = null;
+  try {
+    const f = await getJSON("https://data.vatsim.net/v3/vatsim-data.json", 6000);
+    list = (f.controllers || []).filter(c => c.facility > 0 && /_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$/i.test(c.callsign || "") && c.frequency !== "199.998")
+      .map(c => ({callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
+    when = Date.parse(f.general?.update_timestamp) || Date.now(); live = true;
+  } catch (e) {}
+  if (!list) {
+    try { const n = await getJSON(RAW + "now.json?t=" + Date.now()); list = n.controllers || []; when = Date.parse(n.fetched); } catch (e) {}
+  }
+  try { stats = await getJSON(RAW + "stats.json?t=" + Math.floor(Date.now() / 600000)); } catch (e) {}
+  if (!list) { LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't get the live controller list right now. Try again in a minute."}; return; }
+  const now = Date.now(), covs = [];
+  for (const c of list) {
+    const bk = COVS.find(b => !b.event && b.cs === c.callsign && b.start <= now + 3600e3 && b.end > now);
+    const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null);
+    const cov = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(est.end).toISOString()}, P);
+    if (!cov || cov.unresolved) continue;
+    cov.live = true; cov.est = est; cov.pos = cov.pos;
+    cov.cont = cov.icao ? (P.ap.get(cov.icao)?.cont || "") : nearestCont(cov.lat, cov.lon);
+    covs.push(cov);
+  }
+  LIVE = {loaded: true, covs, online: new Set(covs.map(c => c.cs)), when, live, error: "", learned: stats ? Object.values(stats.type || {}).reduce((n, a) => n + a.length, 0) : 0};
+}
+function runCovs() {
+  if (MODE !== "now") return COVS;
+  const now = Date.now();
+  // live controllers, plus bookings that start later, plus events
+  return LIVE.covs.concat(COVS.filter(c => c.event || (c.start > now && !LIVE.online.has(c.cs))));
+}
+const dur = m => m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, "0")}m`;
+
 function nearestCont(lat, lon) {
   let best = null, bd = 1e9;
   for (const a of P.list) { if (!a.cont) continue; const d = Math.abs(a.lat - lat) + Math.abs(a.lon - lon) * Math.cos(lat * Math.PI / 180); if (d < bd) { bd = d; best = a; } }
@@ -231,8 +281,10 @@ async function init() {
     const future = COVS.filter(c => c.end > Date.now() && !c.event).length;
     const age = Math.round((Date.now() - bk.when) / 60000);
     META = { age, live: bk.live };
-    $("status").textContent = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
+    META.text = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
+    if (MODE === "now") await loadLive();
     drawStrip(); run();
+    setInterval(async () => { if (MODE === "now" && !document.hidden) { await loadLive(); run(); } }, 120000);
   } catch (e) {
     $("status").textContent = "Couldn't load the data. Check your connection and refresh the page.";
     console.error(e);
@@ -306,17 +358,23 @@ function select(i) {
 const whoList = (list, t) => {
   const u = new Map(); for (const c of list) if (!u.has(c.cs)) u.set(c.cs, c);
   if (!u.size) return `<span class="none">No ATC booked</span>`;
-  return [...u.values()].map(c => `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
+  return [...u.values()].map(c => c.live
+    ? `<span title="${esc(c.pos)} · online ${esc(dur(c.est.elapsed))} · estimate based on ${esc(c.est.src)}">${esc(c.cs)} <small>(likely until ${esc(fmtT(c.end))})</small></span>`
+    : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtT(c.start))}–${esc(fmtT(c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
 };
 const pct = v => Math.round(v * 100);
 function render(res, o) {
   ROUTES = res.routes || [];
   if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
   if (!ROUTES.length) {
-    $("results").innerHTML = `<div class="msg">No routes with booked ATC at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. Try a taller bar on the chart above, a wider region, or leave the departure blank.</div>`;
+    if (MODE === "now" && LIVE.error) { $("results").innerHTML = `<div class="msg">${esc(LIVE.error)}</div>`; drawRoutes(-1); return; }
+    $("results").innerHTML = `<div class="msg">No routes with ${MODE === "now" ? "controllers online" : "booked ATC"} at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. Try a taller bar on the chart above, a wider region, or leave the departure blank.</div>`;
     drawRoutes(-1); return;
   }
-  $("results").innerHTML = `<div class="status" style="margin-bottom:8px">Best ${ROUTES.length} routes for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}</div>` + ROUTES.map((r, i) => {
+  const head = MODE === "now"
+    ? `Best ${ROUTES.length} routes if you take off at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${Math.round((o.t0 - Date.now()) / 60000)} min from now`
+    : `Best ${ROUTES.length} routes for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}`;
+  $("results").innerHTML = `<div class="status" style="margin-bottom:8px">${head}</div>` + ROUTES.map((r, i) => {
     const cls = r.score >= 80 ? "s-hi" : r.score >= 55 ? "s-mid" : "s-lo";
     const sb = `https://dispatch.simbrief.com/options/custom?orig=${r.dep.icao}&dest=${r.arr.icao}${o.ac.id !== "CUSTOM" ? "&type=" + o.ac.id : ""}`;
     return `<div class="route" data-i="${i}">
@@ -336,6 +394,12 @@ function render(res, o) {
 $("results").addEventListener("click", e => { if (e.target.closest("a")) return; const el = e.target.closest(".route"); if (el) select(+el.dataset.i); });
 
 function renderActive(active, o) {
+  if (MODE === "now") {
+    const at = LIVE.covs.filter(c => !o.region || c.cont === o.region).sort((a, b) => a.cs.localeCompare(b.cs));
+    $("activeSum").textContent = `${at.length} controller${at.length === 1 ? "" : "s"} online now${o.region ? " in " + $("region").selectedOptions[0].text : " worldwide"}`;
+    $("activeList").innerHTML = at.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Callsign</th><th>Position</th><th>Online for</th><th>Likely until</th><th>Based on</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(dur(c.est.elapsed))}</td><td class="mono">${esc(fmtT(c.end))}</td><td>${esc(c.est.src)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="hint">None.</p>`;
+    return;
+  }
   const at = active.filter(c => o.t0 >= c.start && o.t0 < c.end && !c.event && (!o.region || c.cont === o.region)).sort((a, b) => a.cs.localeCompare(b.cs));
   $("activeSum").textContent = `${at.length} position${at.length === 1 ? "" : "s"} booked at ${fmtT(o.t0)}${o.region ? " in " + $("region").selectedOptions[0].text : " worldwide"}`;
   $("activeList").innerHTML = at.length ? `<table><thead><tr><th>Callsign</th><th>Position</th><th>Time (MT)</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(fmtT(c.start))}–${esc(fmtT(c.end))}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">None.</p>`;
@@ -347,10 +411,14 @@ function run() {
   const o = opts();
   $("results").innerHTML = `<div class="status">Searching…</div>`;
   setTimeout(() => {
-    const res = VC.findRoutes(o, P, COVS);
-    drawCoverage(res.active || COVS, o.t0);
+    const covs = runCovs();
+    const res = VC.findRoutes(o, P, covs);
+    $("status").innerHTML = MODE === "now"
+      ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · refreshes every 2 min${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
+      : esc(META.text || "");
+    drawCoverage(res.active || covs, o.t0);
     render(res, o);
-    renderActive(res.active || COVS, o);
+    renderActive(res.active || covs, o);
     if (!ROUTES.length && (res.active || []).length) {
       const pts = (res.active).filter(c => o.t0 >= c.start && o.t0 < c.end && c.lat != null).map(c => [c.lat, c.lon]);
       if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(.2));
@@ -363,7 +431,11 @@ for (const id of ["tas","mins"]) $(id).addEventListener("input", updateHint);
 $("date").addEventListener("change", () => { drawStrip(); run(); });
 $("time").addEventListener("change", () => { drawStrip(); run(); });
 $("region").addEventListener("change", () => { drawStrip(); run(); });
-$("go").addEventListener("click", run);
+$("go").addEventListener("click", async () => { if (MODE === "now") await loadLive(); run(); });
+$("mNow").addEventListener("click", () => setMode("now"));
+$("mPlan").addEventListener("click", () => setMode("plan"));
+$("ready").addEventListener("change", run);
+document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
 $("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
 updateHint();
 init();
