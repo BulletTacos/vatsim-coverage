@@ -598,7 +598,7 @@ function syncPattern() {
   $("trPref").disabled = on;
   $("trPref").title = on ? "Closed traffic always looks for quiet airports" : "";
 }
-$("pattern").addEventListener("change", () => { syncPattern(); run(); });
+$("pattern").addEventListener("change", () => { if (!$("pattern").checked) $("trPref").value = ""; syncPattern(); run(); });
 syncPattern();
 document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
 $("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
