@@ -171,7 +171,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js"></script>
+<script src="core.js?v=20261211c"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -313,7 +313,7 @@ async function loadLive() {
     const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null);
     const cov = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(est.end).toISOString()}, P);
     if (!cov || cov.unresolved) continue;
-    if (cov.kind === "ctr") VC.extendCenter(cov, c.freq, c.atis, P);
+    if (cov.kind === "ctr" && VC.extendCenter) { try { VC.extendCenter(cov, c.freq, c.atis, P); } catch (e) { console.warn("extendCenter", e); } }
     cov.live = true; cov.est = est; cov.pos = cov.pos;
     cov.cont = cov.icao ? (P.ap.get(cov.icao)?.cont || "") : nearestCont(cov.lat, cov.lon);
     covs.push(cov);
@@ -364,11 +364,12 @@ async function init() {
     const days = PAT && PAT.samples ? Object.values(PAT.samples).reduce((a, b) => a + b, 0) / 288 : 0;
     META.learn = days >= 0.1 ? ` · usual-coverage patterns: ${days < 1 ? "under a day" : Math.floor(days) + " day" + (days >= 2 ? "s" : "")} learned${days < 7 ? " (gets useful after about a week)" : ""}` : " · usual-coverage patterns: just started learning";
     META.text = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
-    if (MODE === "now") await loadLive();
-    drawStrip(); run();
-    setInterval(async () => { if (MODE === "now" && !document.hidden) { await loadLive(); run(); } }, 120000);
+    if (MODE === "now") { try { await loadLive(); } catch (e) { console.error(e); LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't read the live controller list. It will retry in 2 minutes."}; } }
+    try { drawStrip(); } catch (e) { console.error(e); }
+    run();
+    setInterval(async () => { if (MODE === "now" && !document.hidden) { try { await loadLive(); } catch (e) { console.error(e); } run(); } }, 120000);
   } catch (e) {
-    $("status").textContent = "Couldn't load the data. Check your connection and refresh the page.";
+    $("status").textContent = `Couldn't load the data (${e && e.message ? e.message : e}). Try Ctrl+F5 to refresh.`;
     console.error(e);
   }
 }
