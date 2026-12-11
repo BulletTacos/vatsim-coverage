@@ -200,7 +200,9 @@
   /* o = { t0 (ms UTC), minutes, tas, overhead, minRwy, paved, dep, region, minFrac, max } */
   function findRoutes(o, P, covs) {
     const range = rangeNm(o.tas, o.minutes, o.overhead);
-    const lo = Math.max(10, range * (o.minFrac ?? 0.5)), hi = range * 1.05;
+    // Look a bit shorter and longer than asked (25%-125% of the distance); routes far from the
+    // chosen flight time pay a penalty, so they only win when the coverage is clearly better.
+    const lo = Math.max(10, range * (o.minFrac ?? 0.25)), hi = range * (o.maxFrac ?? 1.25);
     const tEnd = o.t0 + (o.minutes + 30) * 60000;
     // Which kinds of controller count (o.kinds = {ctr, app, local, event}; all on by default)
     const K = Object.assign({ ctr: true, app: true, local: true, event: true }, o.kinds || {});
@@ -268,7 +270,12 @@
       scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score, ncs });
     }
     // o.extra(route) lets the page nudge the order (weather, traffic preferences) without changing the coverage %
+    for (const r of scored) {
+      r.timeDev = (r.mins - o.minutes) / o.minutes;                 // -0.4 = 40% shorter than asked
+      r.timePenalty = Math.round(Math.max(0, Math.abs(r.timeDev) - 0.15) * 50);
+    }
     if (o.extra) for (const r of scored) r.bonus = o.extra(r) || 0;
+    for (const r of scored) r.bonus = (r.bonus || 0) - r.timePenalty;
     scored.sort((x, y) => ((y.score + (y.bonus || 0)) - (x.score + (x.bonus || 0))) || (y.ncs - x.ncs) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
 
     const out = [], perDep = {}, perArr = {};

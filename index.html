@@ -180,7 +180,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211f"></script>
+<script src="core.js?v=20261211g"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -253,7 +253,7 @@ function updateHint() {
   const o = opts();
   if (o.pattern) { $("rangeHint").innerHTML = `Looking for an airport with a Tower (or a controller working top-down as one) for your whole <b>${o.minutes} min</b> of pattern work, then ${$("wxPref").value === "ifr" ? "IFR" : "VFR"} weather and quiet traffic.${o.minRwy ? ` Runway at least ${o.minRwy.toLocaleString()} ft${o.paved ? " paved" : ""}.` : ""}`; return; }
   const r = VC.rangeNm(o.tas, o.minutes, o.overhead);
-  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes from <b>${Math.round(r*0.5)}</b> to <b>${Math.round(r*1.05)} nm</b> are considered.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
+  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes close to that are preferred; shorter or longer ones (<b>${Math.round(r*0.25)}</b>–<b>${Math.round(r*1.25)} nm</b>) only win if their coverage is clearly better.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
 }
 
 // ---------- data ----------
@@ -572,7 +572,7 @@ function render(res, o) {
     return `<div class="route" data-i="${i}">
       <div class="rh"><div><div class="pair">${esc(r.dep.icao)} → ${esc(r.arr.icao)}</div><div class="names">${esc(r.dep.name)} to ${esc(r.arr.name)}</div></div>
       <span class="score ${cls}">${r.score}% covered</span></div>
-      <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
+      <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min${Math.abs(r.timeDev || 0) > 0.15 ? ` <small style="color:var(--warn)">(${r.timeDev < 0 ? "shorter" : "longer"} than your ${o.minutes}, for better coverage)</small>` : ""}</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
       ${wxLine(r)}
       ${(() => { const a = trText(r.dep.icao, trafficAt(r.dep.icao, r.t0)), b = trText(r.arr.icao, trafficAt(r.arr.icao, r.tArr)); return a || b ? `<div class="wx">Traffic: ${[a, b].filter(Boolean).join(" · ")}</div>` : ""; })()}
       <div class="legs">
