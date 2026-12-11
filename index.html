@@ -57,7 +57,11 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .strip>div:hover{opacity:1}
 .strip>div.past{opacity:.25}
 .strip .stk{display:flex;flex-direction:column;justify-content:flex-end;min-height:2px;border-radius:2px 2px 0 0}
-.strip>div.ev .stk{outline:2px solid #f59f00;outline-offset:0;min-height:6px}
+.evlane{position:relative;margin-top:8px}
+.evlane .ev{position:absolute;height:22px;border-radius:5px;background:rgba(245,159,0,.18);border:1px solid #f59f00;color:var(--ink);font-size:12px;line-height:20px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.evlane .ev:hover{background:rgba(245,159,0,.35)}
+.evlane .ev b{font-family:var(--mono);font-weight:600;margin-right:4px}
+.evnone{font-size:12px;color:var(--mute);margin-top:6px}
 .strip i{display:block;background:var(--accent);min-height:0}
 .strip i.u{background:var(--accent);opacity:.4;border-radius:2px 2px 0 0}
 .strip i.b{border-radius:2px 2px 0 0;min-height:2px}
@@ -151,7 +155,8 @@ td.mono{font-family:var(--mono)}
   <h2 id="stripTitle">Booked positions through the day</h2>
   <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
   <div class="axis" id="axis"></div>
-  <div class="hint">Each bar is 30 minutes. An amber outline means a VATSIM event is running. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
+  <div class="evlane" id="evlane"></div>
+  <div class="hint">Each bar is 30 minutes. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
 </section>
 
 <div class="main">
@@ -209,6 +214,7 @@ $("ac").innerHTML = AC.map(a => `<option value="${a.id}">${esc(a.n)}</option>`).
 const mtParts = ms => { const o = {}; for (const p of new Intl.DateTimeFormat("en-US",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(ms))) o[p.type] = p.value; return o; };
 const fmtT = ms => new Date(ms).toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit"});
 const fmtD = ms => new Date(ms).toLocaleDateString("en-US",{timeZone:TZ,weekday:"short",month:"short",day:"numeric"});
+const fmtRange = (a, b) => mtParts(a).day === mtParts(b).day && b - a < 864e5 ? `${fmtT(a)}–${fmtT(b)}` : `${fmtD(a).split(",")[0]} ${fmtT(a)}–${fmtD(b).split(",")[0]} ${fmtT(b)}`;
 const fmtZ = ms => new Date(ms).toISOString().slice(11,16) + "Z";
 function chosenT0() {
   const [y,m,d] = $("date").value.split("-").map(Number), [h,mi] = ($("time").value || "18:00").split(":").map(Number);
@@ -391,13 +397,39 @@ function drawStrip() {
                  ev: COVS.some(c => c.event && t >= c.start && t < c.end && (!region || c.cont === region)) });
   }
   // learned "usually on" controllers (not booked), counted if online at least half the time in past weeks
+  drawEvents(start, region);
   const usual = likelyFor(start + 12 * 3600e3, 12, 12);
   for (const sl of slots) sl.u = usual.filter(c => c.p >= 0.5 && sl.t >= c.start && sl.t < c.end && (!region || c.cont === region)).length;
   const max = Math.max(4, ...slots.map(s => s.n + s.u));
   $("stripTitle").textContent = `Controllers on ${fmtD(start + 12 * 3600e3)}${region ? " · " + $("region").selectedOptions[0].text : " · worldwide"}`;
-  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""} ${s.ev ? "ev" : ""}" title="${esc(fmtT(s.t))}: ${s.n} booked${s.u ? `, ${s.u} usually on` : ""}${s.ev ? " + event" : ""}"><span class="stk" style="height:${(s.n + s.u) / max * 100}%"><i class="u" style="height:${s.n + s.u ? s.u / (s.n + s.u) * 100 : 0}%"></i><i class="b" style="height:${s.n + s.u ? s.n / (s.n + s.u) * 100 : 100}%"></i></span></div>`).join("");
+  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""}" title="${esc(fmtT(s.t))}: ${s.n} booked${s.u ? `, ${s.u} usually on` : ""}${s.ev ? " + event" : ""}"><span class="stk" style="height:${(s.n + s.u) / max * 100}%"><i class="u" style="height:${s.n + s.u ? s.u / (s.n + s.u) * 100 : 0}%"></i><i class="b" style="height:${s.n + s.u ? s.n / (s.n + s.u) * 100 : 100}%"></i></span></div>`).join("");
   $("axis").innerHTML = Array.from({length: 24}, (_, h) => `<div>${h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p"}</div>`).join("");
 }
+// Events for the chosen day as amber bars under the chart, one row each where they overlap.
+function drawEvents(start, region) {
+  const end = start + 864e5, byEv = new Map();
+  for (const c of COVS) {
+    if (!c.event || c.end <= start || c.start >= end || (region && c.cont !== region)) continue;
+    const k = c.event + "|" + c.start;
+    if (!byEv.has(k)) byEv.set(k, {name: c.event, link: c.link, start: c.start, end: c.end, aps: []});
+    if (!byEv.get(k).aps.includes(c.icao)) byEv.get(k).aps.push(c.icao);
+  }
+  const evs = [...byEv.values()].sort((a, b) => a.start - b.start), rows = [];
+  for (const e of evs) { let r = rows.findIndex(end => end <= e.start); if (r < 0) { r = rows.length; rows.push(0); } rows[r] = e.end; e.row = r; }
+  const pos = t => Math.max(0, Math.min(100, (t - start) / 864e5 * 100));
+  $("evlane").style.height = rows.length ? `${rows.length * 26}px` : "0";
+  $("evlane").innerHTML = evs.length ? evs.map(e => `<div class="ev" data-t="${Math.max(e.start, start)}" style="top:${e.row * 26}px;left:${pos(e.start)}%;width:calc(${pos(e.end) - pos(e.start)}% - 2px)" title="${esc(e.name)} · ${esc(e.aps.join(", "))}
+${esc(fmtT(e.start))}–${esc(fmtT(e.end))} MT · click to plan for it"><b>${esc(e.aps.slice(0, 2).join(" "))}</b>${esc(e.name)}</div>`).join("")
+    : "";
+  const note = document.getElementById("evnone") || Object.assign(document.createElement("div"), {id: "evnone", className: "evnone"});
+  note.textContent = evs.length ? `${evs.length} event${evs.length > 1 ? "s" : ""} this day${region ? " in " + $("region").selectedOptions[0].text : ""}. Click one to plan for it.` : `No VATSIM events this day${region ? " in " + $("region").selectedOptions[0].text : ""}.`;
+  $("evlane").after(note);
+}
+$("evlane").addEventListener("click", e => {
+  const el = e.target.closest("[data-t]"); if (!el) return;
+  const t = Math.ceil(+el.dataset.t / 1800e3) * 1800e3, p = mtParts(t);
+  $("time").value = `${p.hour}:${p.minute}`; drawStrip(); run();
+});
 $("strip").addEventListener("click", e => {
   const t = e.target.closest("[data-t]"); if (!t) return;
   const p = mtParts(+t.dataset.t); $("time").value = `${p.hour}:${p.minute}`; drawStrip(); run();
@@ -421,11 +453,11 @@ function drawCoverage(active, t0) {
     const tip = c.live
       ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
       : c.likely ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
-      : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
+      : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtRange(c.start, c.end))}`;
     if (c.event) {
       if (seen.has("ev" + c.icao)) continue; seen.add("ev" + c.icao);
       L.circleMarker([c.lat, c.lon], {radius: 10, color: "#f59f00", weight: 3, opacity: fade, fillColor: "#f59f00", fillOpacity: .2 * fade})
-        .bindTooltip(`Event: ${esc(c.event)}<br>${esc(c.icao)} · ${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`).addTo(covLayer);
+        .bindTooltip(`Event: ${esc(c.event)}<br>${esc(c.icao)} · ${esc(fmtRange(c.start, c.end))}`).addTo(covLayer);
     } else if (c.kind === "local") {
       if (seen.has(c.icao)) continue; seen.add(c.icao);
       L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, opacity: fade, fillOpacity: .8 * fade}).bindTooltip(tip).addTo(covLayer);
@@ -498,7 +530,7 @@ const whoList = (list, t) => {
     ? `<span title="Not booked, but online ${Math.round(c.p * 100)}% of the time at this hour in past weeks">${esc(c.cs)} <small>(usually on · ${Math.round(c.p * 100)}%)</small></span>`
     : c.live
     ? `<span title="${esc(c.pos)} · online ${esc(dur(c.est.elapsed))} · estimate based on ${esc(c.est.src)}">${esc(c.cs)} <small>(likely until ${esc(fmtT(c.end))})</small></span>`
-    : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtT(c.start))}–${esc(fmtT(c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
+    : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtRange(c.start, c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
 };
 const pct = v => Math.round(v * 100);
 const svc = (cov, a) => {
@@ -563,7 +595,7 @@ function renderActive(active, o) {
   }
   const at = active.filter(c => o.t0 >= c.start && o.t0 < c.end && !c.event && (!o.region || c.cont === o.region)).sort((a, b) => a.cs.localeCompare(b.cs));
   $("activeSum").textContent = `${at.length} position${at.length === 1 ? "" : "s"} booked at ${fmtT(o.t0)}${o.region ? " in " + $("region").selectedOptions[0].text : " worldwide"}`;
-  $("activeList").innerHTML = at.length ? `<table><thead><tr><th>Callsign</th><th>Position</th><th>Time (MT)</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(fmtT(c.start))}–${esc(fmtT(c.end))}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">None.</p>`;
+  $("activeList").innerHTML = at.length ? `<table><thead><tr><th>Callsign</th><th>Position</th><th>Time (MT)</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(fmtRange(c.start, c.end))}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">None.</p>`;
 }
 
 function run() {
