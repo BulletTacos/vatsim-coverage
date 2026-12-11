@@ -25,7 +25,9 @@ header .sub{color:var(--mute);font-size:13px}
 .wrap{max-width:1280px;margin:0 auto;padding:0 16px 40px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
 .card h2{font-size:15px;margin:0 0 10px}
-.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;align-items:end}
+.form .wide{grid-column:span 2}
+@media(max-width:420px){.form .wide{grid-column:1/-1}}
 label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute);font-weight:500}
 input,select{font:15px var(--sans);color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:7px;padding:9px 10px;min-height:42px;width:100%}
 input[type=number]{font-family:var(--mono)}
@@ -84,12 +86,12 @@ td.mono{font-family:var(--mono)}
   <div class="form">
     <label>Date<input type="date" id="date"></label>
     <label>Takeoff time (Mountain)<input type="time" id="time" step="900"></label>
-    <label>Aircraft<select id="ac"></select></label>
+    <label class="wide">Aircraft<select id="ac"></select></label>
     <label>Cruise speed (kt TAS)<input type="number" id="tas" min="50" max="600" step="5"></label>
     <label>Time in the air (min)<input type="number" id="mins" min="15" max="600" step="5" value="60"></label>
     <label>Departure (optional)<input id="dep" placeholder="Anywhere" maxlength="4" autocapitalize="characters" style="text-transform:uppercase;font-family:var(--mono)"></label>
-    <label>Region<select id="region">
-      <option value="">Anywhere in the world</option>
+    <label class="wide">Region<select id="region">
+      <option value="">Anywhere</option>
       <option value="NA">North America</option>
       <option value="EU">Europe</option>
       <option value="AS">Asia</option>
@@ -97,7 +99,7 @@ td.mono{font-family:var(--mono)}
       <option value="SA">South America</option>
       <option value="AF">Africa</option>
     </select></label>
-    <button id="go">Find routes</button>
+    <button id="go" class="wide">Find routes</button>
   </div>
   <div class="hint" id="rangeHint"></div>
   <div class="status" id="status" style="margin-top:6px">Loading bookings…</div>
@@ -261,7 +263,7 @@ $("strip").addEventListener("click", e => {
 // ---------- map ----------
 const map = L.map("map", {worldCopyJump: true}).setView([39.5, -98], 4);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`, {maxZoom: 12, attribution: "&copy; OpenStreetMap &copy; CARTO"}).addTo(map);
+L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${dark ? "World_Dark_Gray_Base" : "World_Light_Gray_Base"}/MapServer/tile/{z}/{y}/{x}`, {maxZoom: 16, attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"}).addTo(map);
 const covLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
 const COL = {ctr: "#1d7a46", app: "#1f5f8b", local: "#d9480f"};
 const ringLL = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push([r[i + 1], r[i]]); return o; };
