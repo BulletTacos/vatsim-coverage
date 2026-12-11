@@ -22,12 +22,12 @@ jobs:
         run: |
           mkdir -p /tmp/live
           if git fetch --depth 1 origin live 2>/dev/null; then
-            for f in state.json stats.json; do git show FETCH_HEAD:$f > /tmp/live/$f 2>/dev/null || true; done
+            for f in state.json stats.json patterns.json; do git show FETCH_HEAD:$f > /tmp/live/$f 2>/dev/null || true; done
           fi
 
       - name: Snapshot VATSIM
         working-directory: /tmp/live
-        run: python3 "$GITHUB_WORKSPACE/scripts/live_snapshot.py"
+        run: python3 "$GITHUB_WORKSPACE/scripts/live_snapshot.py" "$GITHUB_WORKSPACE/data/ref.json"
 
       # The live branch holds a single commit that is replaced each run,
       # so it never builds up history and never triggers a site rebuild.
@@ -37,6 +37,6 @@ jobs:
           git init -q -b live
           git config user.name "github-actions[bot]"
           git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
-          git add now.json stats.json state.json
+          git add now.json stats.json state.json patterns.json
           git commit -qm "Live snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" live

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Snapshot who is controlling on VATSIM right now and learn how long sessions last.
+"""Snapshot who is controlling on VATSIM right now and learn from it.
 
-Run every few minutes by GitHub Actions. Reads/writes, in the working folder:
-  state.json  - controllers seen online last run (to notice when a session ends)
-  stats.json  - finished session lengths in minutes, per callsign and per position type
-  now.json    - the trimmed live controller list the web page reads
+Run every few minutes by GitHub Actions:  live_snapshot.py PATH/TO/data/ref.json
+Reads/writes, in the working folder:
+  state.json    - controllers seen online last run (to notice when a session ends)
+  stats.json    - finished session lengths in minutes: per controller (VATSIM ID, no names),
+                  per callsign and per position type; plus [minutes, average traffic] pairs
+  patterns.json - how often each callsign is online in each hour of the week (UTC),
+                  and how busy each airport usually is in each hour of the week
+  now.json      - the trimmed live controller list and airport traffic the web page reads
 Standard library only.
 """
-import json, os, re, sys, urllib.request, datetime
+import json, math, re, sys, urllib.request, datetime
 
 UA = {"User-Agent": "vatsim-coverage-planner (github.com/BulletTacos/vatsim-coverage)"}
 KEEP_PER_CALLSIGN = 40
@@ -30,68 +34,152 @@ def iso_to_dt(s):
 def parse_time(s):
     # VATSIM gives e.g. 2026-12-11T01:02:03.1234567Z
     s = re.sub(r"\.(\d{6})\d*", r".\1", s.replace("Z", ""))
-    dt = datetime.datetime.fromisoformat(s)
-    return dt.replace(tzinfo=datetime.timezone.utc)
+    return datetime.datetime.fromisoformat(s).replace(tzinfo=datetime.timezone.utc)
 
+def nm(la1, lo1, la2, lo2):
+    p1, p2 = math.radians(la1), math.radians(la2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lo2 - lo1) / 2) ** 2
+    return 2 * 3440.065 * math.asin(min(1, math.sqrt(a)))
+
+# ---------- reference data (airports, Centers) ----------
+ref = load(sys.argv[1], {}) if len(sys.argv) > 1 else {}
+AP = {a[0]: (a[2], a[3]) for a in ref.get("airports", [])}
+ALIAS = ref.get("alias", {})
+GRID = {}
+for icao, (la, lo) in AP.items():
+    GRID.setdefault((int(math.floor(la)), int(math.floor(lo))), []).append(icao)
+FIRC = {}
+for fid, f in ref.get("firs", {}).items():
+    xs = [x for poly in f["g"] for x in poly[0][0::2]]
+    ys = [y for poly in f["g"] for y in poly[0][1::2]]
+    if xs:
+        FIRC[fid] = ((min(ys) + max(ys)) / 2, (min(xs) + max(xs)) / 2)
+
+def find_ap(code):
+    if code in AP: return code
+    if code in ALIAS and ALIAS[code] in AP: return ALIAS[code]
+    if len(code) == 3:
+        for p in "KPC":
+            if p + code in AP: return p + code
+    return None
+
+def nearest_ap(la, lo, within=3.0):
+    best, bd = None, within
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            for icao in GRID.get((int(math.floor(la)) + dy, int(math.floor(lo)) + dx), []):
+                d = nm(la, lo, *AP[icao])
+                if d < bd: best, bd = icao, d
+    return best
+
+SUFFIX = re.compile(r"_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$")
+RADIUS = {"DEL": 30, "GND": 30, "TWR": 30, "RMP": 30, "APP": 60, "DEP": 60, "CTR": 250, "FSS": 400}
+
+def locate(cs):
+    parts = cs.split("_")
+    mid = "_".join(parts[:-1])
+    if parts[-1] in ("CTR", "FSS"):
+        for k in (mid, parts[0]):
+            for fid in ref.get("firPrefix", {}).get(k, []):
+                if fid in FIRC: return FIRC[fid]
+        return None
+    a = find_ap(parts[0])
+    return AP[a] if a else None
+
+# ---------- fetch ----------
 try:
-    status = get("https://status.vatsim.net/status.json")
-    feed_url = status["data"]["v3"][0]
+    feed_url = get("https://status.vatsim.net/status.json")["data"]["v3"][0]
 except Exception:
     feed_url = "https://data.vatsim.net/v3/vatsim-data.json"
 feed = get(feed_url)
-
 now = datetime.datetime.now(datetime.timezone.utc)
 now_s = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-SUFFIX = re.compile(r"_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$")
+slot = str(now.weekday() * 24 + now.hour)   # hour of the week, UTC, Monday 00Z = 0
 
+# ---------- pilots and airport traffic ----------
+pilots, ground, inbound = [], {}, {}
+for p in feed.get("pilots", []):
+    la, lo, gs = p.get("latitude"), p.get("longitude"), p.get("groundspeed") or 0
+    if la is None or lo is None: continue
+    pilots.append((la, lo))
+    fp = p.get("flight_plan") or {}
+    if gs < 50:
+        a = nearest_ap(la, lo)
+        if a: ground[a] = ground.get(a, 0) + 1
+    elif fp.get("arrival"):
+        arr = fp["arrival"].upper()
+        inbound[arr] = inbound.get(arr, 0) + 1
+traffic = {a: [ground.get(a, 0), inbound.get(a, 0)] for a in set(ground) | set(inbound)}
+
+def traffic_near(loc, r):
+    if not loc: return None
+    return sum(1 for la, lo in pilots if abs(la - loc[0]) < r / 50 + 1 and nm(la, lo, *loc) <= r)
+
+# ---------- controllers ----------
 current, out = {}, []
+state = load("state.json", {})
 for c in feed.get("controllers", []):
     cs = (c.get("callsign") or "").upper()
-    if c.get("facility", 0) == 0 or not SUFFIX.search(cs) or c.get("frequency") == "199.998":
+    m = SUFFIX.search(cs)
+    if c.get("facility", 0) == 0 or not m or c.get("frequency") == "199.998":
         continue
     try:
         logon = parse_time(c["logon_time"])
     except Exception:
         continue
     key = f'{c.get("cid")}|{cs}|{logon.strftime("%Y-%m-%dT%H:%M:%SZ")}'
-    current[key] = now_s
+    prev = state.get(key)
+    prev = prev if isinstance(prev, dict) else {"t": 0, "n": 0}
+    t = traffic_near(locate(cs), RADIUS[m.group(1)])
+    current[key] = {"s": now_s, "t": prev["t"] + (t or 0), "n": prev["n"] + (1 if t is not None else 0)}
     out.append({"cid": c.get("cid"), "callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "atis": " ".join(c.get("text_atis") or [])[:400]})
+                "atis": " ".join(c.get("text_atis") or [])[:400], "traffic": t})
 
-state = load("state.json", {})
-stats = load("stats.json", {"callsign": {}, "type": {}})
-stats.setdefault("cid", {})
+# ---------- finished sessions ----------
+stats = load("stats.json", {})
+for k in ("callsign", "type", "cid", "traffic"):
+    stats.setdefault(k, {})
 ended = 0
-for key, last_seen in state.items():
+for key, v in state.items():
     if key in current:
         continue
+    last_seen = v["s"] if isinstance(v, dict) else v
     cid, cs, logon = key.split("|", 2)
     try:
         mins = (iso_to_dt(last_seen) - iso_to_dt(logon)).total_seconds() / 60
     except Exception:
         continue
-    # ignore blips and runaway connections
-    if mins < 10 or mins > 16 * 60:
+    if mins < 10 or mins > 16 * 60:   # ignore blips and runaway connections
         continue
-    m = round(mins)
-    lst = stats["callsign"].setdefault(cs, [])
-    lst.append(m)
-    del lst[:-KEEP_PER_CALLSIGN]
-    # per controller (VATSIM ID only, no names): their own habits are the best predictor
-    pl = stats["cid"].setdefault(cid, [])
-    pl.append(m)
-    del pl[:-KEEP_PER_CALLSIGN]
-    t = SUFFIX.search(cs).group(1)
-    tl = stats["type"].setdefault(t, [])
-    tl.append(m)
-    del tl[:-KEEP_PER_TYPE]
+    mm = round(mins)
+    typ = SUFFIX.search(cs).group(1)
+    for bucket, k, keep in (("callsign", cs, KEEP_PER_CALLSIGN), ("cid", cid, KEEP_PER_CALLSIGN), ("type", typ, KEEP_PER_TYPE)):
+        lst = stats[bucket].setdefault(k, [])
+        lst.append(mm)
+        del lst[:-keep]
+    # session length vs. how busy it was, to learn whether busy controllers stay longer
+    if isinstance(v, dict) and v.get("n"):
+        tl = stats["traffic"].setdefault(typ, [])
+        tl.append([mm, round(v["t"] / v["n"], 1)])
+        del tl[:-KEEP_PER_TYPE]
     ended += 1
-
 stats["updated"] = now_s
-with open("state.json", "w") as f:
-    json.dump(current, f, separators=(",", ":"))
-with open("stats.json", "w") as f:
-    json.dump(stats, f, separators=(",", ":"))
-with open("now.json", "w") as f:
-    json.dump({"fetched": now_s, "controllers": out}, f, separators=(",", ":"))
-print(f"{len(out)} controllers online, {ended} sessions ended and recorded")
+
+# ---------- weekly patterns ----------
+pat = load("patterns.json", {})
+pat.setdefault("samples", {}); pat.setdefault("cs", {}); pat.setdefault("ap", {})
+pat["samples"][slot] = pat["samples"].get(slot, 0) + 1
+for cs in {o["callsign"] for o in out}:
+    d = pat["cs"].setdefault(cs, {})
+    d[slot] = d.get(slot, 0) + 1
+for a, (g, i) in traffic.items():
+    if a in AP:
+        d = pat["ap"].setdefault(a, {})
+        d[slot] = d.get(slot, 0) + g + i
+pat["updated"] = now_s
+
+for name, obj in (("state.json", current), ("stats.json", stats), ("patterns.json", pat),
+                  ("now.json", {"fetched": now_s, "controllers": out, "traffic": traffic})):
+    with open(name, "w") as f:
+        json.dump(obj, f, separators=(",", ":"))
+print(f"{len(out)} controllers, {len(pilots)} pilots online; {ended} sessions recorded; slot {slot}")

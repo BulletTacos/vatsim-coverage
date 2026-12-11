@@ -44,14 +44,23 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .kinds b{font-size:12px;color:var(--mute);font-weight:500}
 .kinds label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px;cursor:pointer;min-height:32px}
 .kinds input{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--accent)}
+.wx{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:-2px 0 8px;color:var(--mute)}
+.cat{font:600 11px var(--mono);padding:1px 6px;border-radius:4px;color:#fff;margin-right:4px}
+.c-VFR{background:#2b8a3e}.c-MVFR{background:#1971c2}.c-IFR{background:#c92a2a}.c-LIFR{background:#ae3ec9}.c-{background:#868e96}
+.metar{font:11px var(--mono);color:var(--mute);overflow-wrap:anywhere;margin:-4px 0 8px}
+.tag2{font:600 11px var(--sans);padding:2px 7px;border-radius:99px;background:var(--okbg);color:var(--ok);margin-left:6px}
 .hint{font-size:13px;color:var(--mute);margin-top:10px}
 .hint b{color:var(--ink);font-family:var(--mono)}
 .status{font-size:12px;color:var(--mute)}
 .strip{display:grid;grid-template-columns:repeat(48,minmax(0,1fr));gap:2px;height:90px;align-items:end;cursor:pointer}
-.strip div{background:var(--accent);opacity:.75;border-radius:2px 2px 0 0;min-height:2px;position:relative}
-.strip div:hover{opacity:1}
-.strip div.sel{background:var(--ok);opacity:1}
-.strip div.past{opacity:.25}
+.strip>div{height:100%;display:flex;flex-direction:column;justify-content:flex-end;opacity:.8}
+.strip>div:hover{opacity:1}
+.strip>div.past{opacity:.25}
+.strip i{display:block;background:var(--accent);min-height:0}
+.strip i.u{background:var(--accent);opacity:.4;border-radius:2px 2px 0 0}
+.strip i.b{border-radius:2px 2px 0 0;min-height:2px}
+.strip i.u+i.b{border-radius:0}
+.strip>div.sel i{background:var(--ok)}
 .axis{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));font-size:11px;color:var(--mute);margin-top:4px;font-family:var(--mono)}
 .main{display:grid;grid-template-columns:minmax(380px,1fr) minmax(0,1.7fr);gap:14px;align-items:start}
 .side{position:sticky;top:10px}
@@ -112,6 +121,16 @@ td.mono{font-family:var(--mono)}
       <option value="SA">South America</option>
       <option value="AF">Africa</option>
     </select></label>
+    <label title="IFR practice favors arrivals in IMC with Approach or Tower online for vectors">Weather<select id="wxPref">
+      <option value="">Don't care</option>
+      <option value="vfr">Prefer VFR</option>
+      <option value="ifr">IFR practice</option>
+    </select></label>
+    <label>Traffic<select id="trPref">
+      <option value="">Don't care</option>
+      <option value="busy">Some traffic</option>
+      <option value="quiet">Quiet</option>
+    </select></label>
     <button id="go" class="wide">Find routes</button>
   </div>
   <div class="kinds"><b>Count these controllers:</b>
@@ -119,6 +138,7 @@ td.mono{font-family:var(--mono)}
     <label><input type="checkbox" id="kApp" checked>Approach / Departure</label>
     <label><input type="checkbox" id="kLocal" checked>Tower / Ground / Clearance</label>
     <label><input type="checkbox" id="kEvent" checked>Events</label>
+    <label class="plan-only" title="Controllers who weren't booked but are usually online at that hour, learned from the live network"><input type="checkbox" id="kUsual" checked>Usually-on (not booked)</label>
   </div>
   <div class="hint" id="rangeHint"></div>
   <div class="status" id="status" style="margin-top:6px">Loading bookings…</div>
@@ -128,7 +148,7 @@ td.mono{font-family:var(--mono)}
   <h2 id="stripTitle">Booked positions through the day</h2>
   <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
   <div class="axis" id="axis"></div>
-  <div class="hint">Each bar is 30 minutes. Taller means more controllers booked in your region. Tap a bar to plan for that time.</div>
+  <div class="hint">Each bar is 30 minutes. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
 </section>
 
 <div class="main">
@@ -192,7 +212,7 @@ function chosenT0() {
 }
 
 // ---------- saved settings ----------
-const KEYS = ["ac","tas","mins","dep","region","ready"];
+const KEYS = ["ac","tas","mins","dep","region","ready","wxPref","trPref"];
 let saved = {}; try { saved = JSON.parse(localStorage.getItem("vcp") || "{}"); } catch (e) {}
 for (const k of KEYS) if (saved[k] != null) $(k).value = saved[k];
 if (!saved.ac) $("ac").value = "C172";
@@ -207,7 +227,7 @@ function setMode(m) {
   $("mNow").classList.toggle("on", m === "now"); $("mPlan").classList.toggle("on", m === "plan");
   save(); if (P) { if (m === "now" && !LIVE.loaded) loadLive().then(run); else run(); }
 }
-const CHK = ["kCtr","kApp","kLocal","kEvent"];
+const CHK = ["kCtr","kApp","kLocal","kEvent","kUsual"];
 for (const k of CHK) if (saved[k] != null) $(k).checked = saved[k];
 function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).value; for (const k of CHK) o[k] = $(k).checked; try { localStorage.setItem("vcp", JSON.stringify(o)); } catch (e) {} }
 
@@ -216,6 +236,7 @@ function opts() {
   return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
            overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
            region: $("region").value, max: 10, ac: a,
+           extra: extraScore,
            kinds: {ctr: $("kCtr").checked, app: $("kApp").checked, local: $("kLocal").checked, event: $("kEvent").checked} };
 }
 function updateHint() {
@@ -225,7 +246,7 @@ function updateHint() {
 }
 
 // ---------- data ----------
-let P = null, COVS = [], META = {};
+let P = null, COVS = [], META = {}, PAT = null, METAR = {}, LIKELY_CACHE = {};
 async function getJSON(url, ms) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms || 15000);
   try { const r = await fetch(url, {signal: ctl.signal, cache: "no-cache"}); if (!r.ok) throw new Error(r.status); return await r.json(); }
@@ -241,6 +262,34 @@ async function loadEvents() {
   try { const live = await getJSON("https://my.vatsim.net/api/v2/events/latest", 6000); return live.data || []; } catch (e) {}
   try { return (await getJSON("data/events.json")).events || []; } catch (e) { return []; }
 }
+// ---------- traffic ----------
+let LIVE_TRAFFIC = {}, AP_GRID = null;
+function nearestAp(la, lo) {
+  if (!AP_GRID) { AP_GRID = new Map(); for (const a of P.list) { const k = Math.floor(a.lat) + "," + Math.floor(a.lon); if (!AP_GRID.has(k)) AP_GRID.set(k, []); AP_GRID.get(k).push(a); } }
+  let best = null, bd = 3;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+    for (const a of AP_GRID.get((Math.floor(la) + dy) + "," + (Math.floor(lo) + dx)) || []) { const d = VC.distNm(la, lo, a.lat, a.lon); if (d < bd) { bd = d; best = a; } }
+  return best;
+}
+function trafficFrom(pilots) {
+  const t = {};
+  for (const p of pilots) {
+    if (p.latitude == null) continue;
+    if ((p.groundspeed || 0) < 50) { const a = nearestAp(p.latitude, p.longitude); if (a) (t[a.icao] = t[a.icao] || [0, 0])[0]++; }
+    else if (p.flight_plan && p.flight_plan.arrival) { const k = p.flight_plan.arrival.toUpperCase(); (t[k] = t[k] || [0, 0])[1]++; }
+  }
+  return t;
+}
+// [on ground, inbound] now, or the usual total for that hour when planning ahead
+function trafficAt(icao, t) {
+  if (MODE === "now") { const v = LIVE_TRAFFIC[icao]; return {g: v ? v[0] : 0, i: v ? v[1] : 0, total: v ? v[0] + v[1] : 0, live: true}; }
+  const u = VC.usualTraffic(PAT, icao, t);
+  return u == null ? null : {total: u, live: false};
+}
+const trText = (icao, tr) => !tr ? "" : tr.live
+  ? `${esc(icao)} ${tr.total ? `${tr.g} on ground, ${tr.i} inbound` : "quiet"}`
+  : `${esc(icao)} usually ${tr.total < 0.5 ? "quiet" : tr.total < 3 ? "a little busy" : tr.total < 8 ? "busy" : "very busy"} at this hour`;
+
 // ---------- live controllers ----------
 const RAW = "https://raw.githubusercontent.com/BulletTacos/vatsim-coverage/live/";
 let LIVE = {loaded: false, covs: [], online: new Set(), when: 0, live: false, error: ""};
@@ -248,12 +297,13 @@ async function loadLive() {
   let list = null, when = 0, live = false, stats = null;
   try {
     const f = await getJSON("https://data.vatsim.net/v3/vatsim-data.json", 6000);
+    LIVE_TRAFFIC = trafficFrom(f.pilots || []);
     list = (f.controllers || []).filter(c => c.facility > 0 && /_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$/i.test(c.callsign || "") && c.frequency !== "199.998")
       .map(c => ({cid: c.cid, callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
     when = Date.parse(f.general?.update_timestamp) || Date.now(); live = true;
   } catch (e) {}
   if (!list) {
-    try { const n = await getJSON(RAW + "now.json?t=" + Date.now()); list = n.controllers || []; when = Date.parse(n.fetched); } catch (e) {}
+    try { const n = await getJSON(RAW + "now.json?t=" + Date.now()); list = n.controllers || []; when = Date.parse(n.fetched); LIVE_TRAFFIC = n.traffic || {}; } catch (e) {}
   }
   try { stats = await getJSON(RAW + "stats.json?t=" + Math.floor(Date.now() / 600000)); } catch (e) {}
   if (!list) { LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't get the live controller list right now. Try again in a minute."}; return; }
@@ -269,8 +319,20 @@ async function loadLive() {
   }
   LIVE = {loaded: true, covs, online: new Set(covs.map(c => c.cs)), when, live, error: "", learned: stats ? Object.values(stats.type || {}).reduce((n, a) => n + a.length, 0) : 0};
 }
+function likelyFor(t0, before, after) {
+  if (!PAT || !$("kUsual").checked) return [];
+  const key = Math.floor(t0 / 3600e3) + ":" + before + ":" + after;
+  if (LIKELY_CACHE[key]) return LIKELY_CACHE[key];
+  // skip hours where that position is already booked
+  const skip = new Set();
+  for (const c of COVS) if (!c.event) for (let h = Math.floor(c.start / 3600e3) * 3600e3; h < c.end; h += 3600e3) skip.add(c.cs + "@" + h);
+  const list = VC.likelyCovs(PAT, P, t0, {before, after, skip});
+  const cc = LIKELY_CACHE._cont || (LIKELY_CACHE._cont = new Map());
+  for (const c of list) { const k = c.icao || c.cs; if (!cc.has(k)) cc.set(k, c.icao ? (P.ap.get(c.icao)?.cont || "") : nearestCont(c.lat, c.lon)); c.cont = cc.get(k); }
+  return (LIKELY_CACHE[key] = list);
+}
 function runCovs() {
-  if (MODE !== "now") return COVS;
+  if (MODE !== "now") return COVS.concat(likelyFor(chosenT0(), 2, 4));
   const now = Date.now();
   // live controllers, plus bookings that start later, plus events
   return LIVE.covs.concat(COVS.filter(c => c.event || (c.start > now && !LIVE.online.has(c.cs))));
@@ -285,7 +347,10 @@ function nearestCont(lat, lon) {
 
 async function init() {
   try {
-    const [ref, bk, ev] = await Promise.all([getJSON("data/ref.json", 60000), loadBookings(), loadEvents()]);
+    const [ref, bk, ev, pat, mt] = await Promise.all([getJSON("data/ref.json", 60000), loadBookings(), loadEvents(),
+      getJSON(RAW + "patterns.json?t=" + Math.floor(Date.now() / 1800000)).catch(() => null),
+      getJSON("data/metar.json").catch(() => null)]);
+    PAT = pat; METAR = (mt && mt.m) || {};
     P = VC.prepare(ref);
     let unresolved = 0;
     for (const b of bk.list) { const c = VC.resolveBooking(b, P); if (!c) continue; if (c.unresolved) { unresolved++; continue; } COVS.push(c); }
@@ -295,6 +360,8 @@ async function init() {
     const future = COVS.filter(c => c.end > Date.now() && !c.event).length;
     const age = Math.round((Date.now() - bk.when) / 60000);
     META = { age, live: bk.live };
+    const days = PAT && PAT.samples ? Object.values(PAT.samples).reduce((a, b) => a + b, 0) / 288 : 0;
+    META.learn = days >= 0.1 ? ` · usual-coverage patterns: ${days < 1 ? "under a day" : Math.floor(days) + " day" + (days >= 2 ? "s" : "")} learned${days < 7 ? " (gets useful after about a week)" : ""}` : " · usual-coverage patterns: just started learning";
     META.text = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
     if (MODE === "now") await loadLive();
     drawStrip(); run();
@@ -316,9 +383,12 @@ function drawStrip() {
     slots.push({ t, n: COVS.filter(c => !c.event && t >= c.start && t < c.end && (!region || c.cont === region)).length,
                  ev: COVS.some(c => c.event && t >= c.start && t < c.end && (!region || c.cont === region)) });
   }
-  const max = Math.max(4, ...slots.map(s => s.n));
-  $("stripTitle").textContent = `Booked positions on ${fmtD(start + 12 * 3600e3)}${region ? " · " + $("region").selectedOptions[0].text : " · worldwide"}`;
-  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""}" style="height:${Math.max(2, s.n / max * 100)}%" title="${esc(fmtT(s.t))}: ${s.n} booked${s.ev ? " + event" : ""}"></div>`).join("");
+  // learned "usually on" controllers (not booked), counted if online at least half the time in past weeks
+  const usual = likelyFor(start + 12 * 3600e3, 12, 12);
+  for (const sl of slots) sl.u = usual.filter(c => c.p >= 0.5 && sl.t >= c.start && sl.t < c.end && (!region || c.cont === region)).length;
+  const max = Math.max(4, ...slots.map(s => s.n + s.u));
+  $("stripTitle").textContent = `Controllers on ${fmtD(start + 12 * 3600e3)}${region ? " · " + $("region").selectedOptions[0].text : " · worldwide"}`;
+  $("strip").innerHTML = slots.map(s => `<div role="listitem" data-t="${s.t}" class="${Math.abs(s.t - t0) < 900e3 ? "sel" : ""} ${s.t + 1800e3 < Date.now() ? "past" : ""}" title="${esc(fmtT(s.t))}: ${s.n} booked${s.u ? `, ${s.u} usually on` : ""}${s.ev ? " + event" : ""}"><i class="u" style="height:${s.u / max * 100}%"></i><i class="b" style="height:${s.n / max * 100}%"></i></div>`).join("");
   $("axis").innerHTML = Array.from({length: 24}, (_, h) => `<div>${h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p"}</div>`).join("");
 }
 $("strip").addEventListener("click", e => {
@@ -340,9 +410,10 @@ function drawCoverage(active, t0) {
   const seen = new Set(), tShow = MODE === "now" ? Date.now() : t0;
   for (const c of active) {
     if (tShow < c.start || tShow >= c.end) continue;
-    const gone = c.end <= t0, fade = gone ? .35 : 1;
+    const gone = c.end <= t0, fade = gone ? .35 : c.likely ? Math.max(.35, c.p) : 1;
     const tip = c.live
       ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
+      : c.likely ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
       : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtT(c.start))}–${esc(fmtT(c.end))}`;
     if (c.kind === "local") {
       if (seen.has(c.icao)) continue; seen.add(c.icao);
@@ -350,7 +421,7 @@ function drawCoverage(active, t0) {
     } else if (c.geo || c.geos) {
       for (const g of (c.geos || [c.geo])) {
         const k = c.kind + (g.id || g.name); if (seen.has(k)) continue; seen.add(k);
-        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, opacity: fade, dashArray: gone ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
+        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, opacity: fade, dashArray: gone || c.likely ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
       }
     } else if (c.circle) {
       L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, opacity: fade, fillOpacity: .16 * fade}).bindTooltip(tip).addTo(covLayer);
@@ -370,20 +441,52 @@ function drawRoutes(sel) {
 function select(i) {
   document.querySelectorAll(".route").forEach((el, k) => el.classList.toggle("sel", k === i));
   drawRoutes(i);
+  map.invalidateSize();
   const r = ROUTES[i]; if (r) map.fitBounds(L.latLngBounds([[r.dep.lat, r.dep.lon], [r.arr.lat, r.arr.lon]]).pad(.35));
+}
+
+// ---------- weather ----------
+const wxOf = icao => METAR[icao] || null;
+function wxLine(r) {
+  const d = wxOf(r.dep.icao), a = wxOf(r.arr.icao);
+  if (!d && !a) return "";
+  const b = (icao, m) => m ? `<span><span class="cat c-${esc(m[0])}">${esc(m[0] || "?")}</span>${esc(icao)}</span>` : `<span>${esc(icao)}: no METAR</span>`;
+  const practice = $("wxPref").value === "ifr" && a && /IFR/.test(a[0]) ? `<span class="tag2">Good for approach practice</span>` : "";
+  return `<div class="wx">${MODE === "now" ? "Weather now:" : "Current weather (not a forecast):"} ${b(r.dep.icao, d)} ${b(r.arr.icao, a)}${practice}</div>
+    <div class="metar">${[d, a].filter(Boolean).map(m => esc(m[1])).join("<br>")}</div>`;
+}
+// small nudges to the order for weather/traffic preferences (coverage % shown is unchanged)
+function extraScore(r) {
+  let x = 0;
+  const wp = $("wxPref").value, tp = $("trPref").value;
+  if (wp) {
+    const d = (wxOf(r.dep.icao) || [""])[0], a = (wxOf(r.arr.icao) || [""])[0];
+    if (wp === "vfr") { for (const c of [d, a]) x -= c === "LIFR" ? 20 : c === "IFR" ? 15 : c === "MVFR" ? 5 : 0; }
+    if (wp === "ifr") {
+      const radar = r.arrCov.who.some(w => w.kind !== "ctr") ? 1 : 0.5;   // vectors to the approach need Approach/Tower
+      x += (a === "IFR" ? 12 : a === "LIFR" ? 9 : a === "MVFR" ? 6 : a === "VFR" ? -4 : 0) * radar;
+    }
+  }
+  if (tp) {
+    const t = ((trafficAt(r.dep.icao, r.t0) || {}).total || 0) + ((trafficAt(r.arr.icao, r.tArr) || {}).total || 0);
+    x += tp === "busy" ? Math.min(8, t) : -Math.min(10, t * 1.5);
+  }
+  return x;
 }
 
 // ---------- results ----------
 const whoList = (list, t) => {
   const u = new Map(); for (const c of list) if (!u.has(c.cs)) u.set(c.cs, c);
   if (!u.size) return `<span class="none">No ATC booked</span>`;
-  return [...u.values()].map(c => c.live
+  return [...u.values()].map(c => c.likely
+    ? `<span title="Not booked, but online ${Math.round(c.p * 100)}% of the time at this hour in past weeks">${esc(c.cs)} <small>(usually on · ${Math.round(c.p * 100)}%)</small></span>`
+    : c.live
     ? `<span title="${esc(c.pos)} · online ${esc(dur(c.est.elapsed))} · estimate based on ${esc(c.est.src)}">${esc(c.cs)} <small>(likely until ${esc(fmtT(c.end))})</small></span>`
     : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtT(c.start))}–${esc(fmtT(c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
 };
 const pct = v => Math.round(v * 100);
 const svc = (cov, a) => {
-  if (!cov.lvl || cov.lvl >= 1) return "";
+  if (!cov.lvl || cov.lvl >= 1 || cov.who.some(w => w.kind === "local")) return "";
   const by = cov.who.some(w => w.kind === "app") ? "Approach" : "Center";
   return a.twr ? `<br><small>${by} working top-down as the tower</small>`
                : `<br><small>Non-towered field: ${by} gives your IFR clearance; self-announce on CTAF</small>`;
@@ -393,7 +496,7 @@ function render(res, o) {
   if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
   if (!ROUTES.length) {
     if (MODE === "now" && LIVE.error) { $("results").innerHTML = `<div class="msg">${esc(LIVE.error)}</div>`; drawRoutes(-1); return; }
-    $("results").innerHTML = `<div class="msg">No routes with ${MODE === "now" ? "controllers online" : "booked ATC"} at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. Try a taller bar on the chart above, a wider region, or leave the departure blank.</div>`;
+    $("results").innerHTML = `<div class="msg">No routes with ${MODE === "now" ? "controllers online" : "booked ATC"} at ${esc(fmtT(o.t0))} on ${esc(fmtD(o.t0))}${o.region ? " in " + esc($("region").selectedOptions[0].text) : ""}${o.dep ? " from " + esc(o.dep) : ""}. ${MODE === "now" ? "Try a wider region, a longer flight time, or leave the departure blank." : "Try a taller bar on the chart above, a wider region, or leave the departure blank."}</div>`;
     drawRoutes(-1); return;
   }
   const head = MODE === "now"
@@ -406,6 +509,8 @@ function render(res, o) {
       <div class="rh"><div><div class="pair">${esc(r.dep.icao)} → ${esc(r.arr.icao)}</div><div class="names">${esc(r.dep.name)} to ${esc(r.arr.name)}</div></div>
       <span class="score ${cls}">${r.score}% covered</span></div>
       <div class="facts"><span>${Math.round(r.dist)} nm</span><span>~${Math.round(r.mins)} min</span><span>Off ${esc(fmtT(r.t0))}</span><span>On ${esc(fmtT(r.tArr))}</span></div>
+      ${wxLine(r)}
+      ${(() => { const a = trText(r.dep.icao, trafficAt(r.dep.icao, r.t0)), b = trText(r.arr.icao, trafficAt(r.arr.icao, r.tArr)); return a || b ? `<div class="wx">Traffic: ${[a, b].filter(Boolean).join(" · ")}</div>` : ""; })()}
       <div class="legs">
         <div class="leg"><span class="k">Departure</span><div class="bar"><i style="width:${pct(r.depCov.lvl)}%"></i></div><span class="who">${whoList(r.depCov.who, r.t0)}${svc(r.depCov, r.dep)}</span></div>
         <div class="leg"><span class="k">En route ${pct(r.enroute)}%</span><div class="bar"><i style="width:${pct(r.enroute)}%"></i></div><span class="who">${whoList(r.enWho, r.t0)}</span></div>
@@ -440,7 +545,7 @@ function run() {
     const res = VC.findRoutes(o, P, covs);
     $("status").innerHTML = MODE === "now"
       ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · refreshes every 2 min${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
-      : esc(META.text || "");
+      : esc((META.text || "") + (META.learn || ""));
     drawCoverage(MODE === "now" ? covs : (res.active || covs), o.t0);
     $("lgNote").textContent = MODE === "now" ? "Shaded areas are online now; dashed and faded means likely gone by your takeoff" : "Shaded areas are staffed at your takeoff time";
     render(res, o);
@@ -461,7 +566,8 @@ $("go").addEventListener("click", async () => { if (MODE === "now") await loadLi
 $("mNow").addEventListener("click", () => setMode("now"));
 $("mPlan").addEventListener("click", () => setMode("plan"));
 $("ready").addEventListener("change", run);
-for (const k of CHK) $(k).addEventListener("change", () => { if (![...CHK].some(x => $(x).checked)) $(k).checked = true; run(); });
+for (const k of CHK) $(k).addEventListener("change", () => { if (!["kCtr","kApp","kLocal","kEvent"].some(x => $(x).checked)) $(k).checked = true; drawStrip(); run(); });
+for (const k of ["wxPref","trPref"]) $(k).addEventListener("change", run);
 document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
 $("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
 updateHint();

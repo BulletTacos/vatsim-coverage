@@ -147,6 +147,7 @@
       } else if (c.geos) {
         for (const g of c.geos) if (inGeom(lon, lat, g)) { v = enroute ? 1 : TOPDOWN.ctr[ti]; break; }
       }
+      if (v > 0 && c.p != null) v *= c.p;   // "usually on" controllers count by how likely they are
       if (v > 0) { who.push(c); if (v > lvl) lvl = v; }
     }
     return { lvl, who };
@@ -226,14 +227,16 @@
         const f = i / (n + 1);
         const [la, lo2] = interp(p.d.a.lat, p.d.a.lon, p.r.a.lat, p.r.a.lon, f);
         const c = coverageAt(la, lo2, null, o.t0 + f * mins * 60000, active, true);
-        if (c.lvl > 0) { hit++; for (const w of c.who) enWho.set(w.cs, w); }
+        if (c.lvl > 0) { hit += c.lvl; for (const w of c.who) enWho.set(w.cs, w); }
       }
       const en = hit / n;
       const score = Math.round(100 * (0.3 * norm(p.d.cov.lvl) + 0.3 * norm(arr.lvl) + 0.4 * en));
       const ncs = new Set([...p.d.cov.who, ...arr.who, ...enWho.values()].map(w => w.cs)).size;
       scored.push({ dep: p.d.a, arr: p.r.a, dist: p.dist, mins, t0: o.t0, tArr, depCov: p.d.cov, arrCov: arr, enroute: en, enWho: [...enWho.values()], score, ncs });
     }
-    scored.sort((x, y) => (y.score - x.score) || (y.ncs - x.ncs) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
+    // o.extra(route) lets the page nudge the order (weather, traffic preferences) without changing the coverage %
+    if (o.extra) for (const r of scored) r.bonus = o.extra(r) || 0;
+    scored.sort((x, y) => ((y.score + (y.bonus || 0)) - (x.score + (x.bonus || 0))) || (y.ncs - x.ncs) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
 
     const out = [], perDep = {}, perArr = {};
     for (const s of scored) {
@@ -302,6 +305,36 @@
     return guess;
   }
 
-  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil };
+  /* Learned weekly patterns -> "usually on" controllers around time t0.
+     pat = {samples:{slot:n}, cs:{callsign:{slot:n}}}; slot = hour of week UTC (Mon 00Z = 0).
+     Returns hourly coverage entries with p = share of past snapshots that controller was online. */
+  const slotOf = t => { const d = new Date(t); return ((d.getUTCDay() + 6) % 7) * 24 + d.getUTCHours(); };
+  function likelyCovs(pat, P, t0, o) {
+    o = Object.assign({ before: 2, after: 4, minP: 0.35, minSamples: 12, skip: new Set() }, o || {});
+    if (!pat || !pat.cs) return [];
+    const out = [], cache = new Map();
+    const h0 = Math.floor(t0 / 3600000) * 3600000;
+    for (let h = -o.before; h <= o.after; h++) {
+      const start = h0 + h * 3600000, slot = String(slotOf(start)), n = (pat.samples || {})[slot] || 0;
+      if (n < o.minSamples) continue;
+      for (const [cs, d] of Object.entries(pat.cs)) {
+        const p = (d[slot] || 0) / n;
+        if (p < o.minP || o.skip.has(cs + "@" + start)) continue;
+        if (!cache.has(cs)) cache.set(cs, resolveBooking({ callsign: cs, start: new Date(0).toISOString(), end: new Date(1).toISOString() }, P) || { unresolved: true });
+        const base = cache.get(cs);
+        if (base.unresolved) continue;
+        out.push({ ...base, start, end: start + 3600000, p: Math.min(1, p), likely: true, type: "usual" });
+      }
+    }
+    return out;
+  }
+  // average traffic (aircraft on the ground + inbound) at an airport in that hour of the week
+  function usualTraffic(pat, icao, t) {
+    const slot = String(slotOf(t)), n = pat && pat.samples && pat.samples[slot];
+    const v = pat && pat.ap && pat.ap[icao] && pat.ap[icao][slot];
+    return n && n >= 12 ? (v || 0) / n : null;
+  }
+
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, likelyCovs, usualTraffic, slotOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);

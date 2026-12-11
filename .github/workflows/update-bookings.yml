@@ -41,11 +41,29 @@ jobs:
           print(len(b), "bookings,", len(e), "events")
           PY
 
+      - name: Download current METARs
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 3 --max-time 120 https://aviationweather.gov/data/cache/metars.cache.csv.gz -o /tmp/metars.csv.gz
+          python3 - <<'PY'
+          import csv, gzip, io, json, datetime
+          text = gzip.open("/tmp/metars.csv.gz", "rt", encoding="utf-8", errors="replace").read().splitlines()
+          start = next(i for i, l in enumerate(text) if l.startswith("raw_text"))
+          out = {}
+          for r in csv.DictReader(io.StringIO("\n".join(text[start:]))):
+              sid = (r.get("station_id") or "").upper()
+              if sid:
+                  out[sid] = [r.get("flight_category") or "", r.get("raw_text") or "", r.get("observation_time") or ""]
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          json.dump({"fetched": now, "m": out}, open("data/metar.json", "w"), separators=(",", ":"))
+          print(len(out), "METARs")
+          PY
+
       - name: Commit if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
-          git add data/bookings.json data/events.json
+          git add data/bookings.json data/events.json data/metar.json 2>/dev/null || git add data/bookings.json data/events.json
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Update bookings $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull --rebase origin main
