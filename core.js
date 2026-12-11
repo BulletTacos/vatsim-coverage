@@ -51,7 +51,7 @@
   // ---- reference data ----
   function prepare(ref) {
     const ap = new Map();
-    for (const a of ref.airports) ap.set(a[0], { icao: a[0], name: a[1], lat: a[2], lon: a[3], type: a[4], paved: a[5], rwy: a[6], cont: a[7], twr: a[8] === 1 });
+    for (const a of ref.airports) ap.set(a[0], { icao: a[0], name: a[1], lat: a[2], lon: a[3], type: a[4], paved: a[5], rwy: a[6], cont: a[7], twr: a[8] === 1, mil: a[9] === 1 });
     const firs = {};
     for (const [id, f] of Object.entries(ref.firs)) firs[id] = { id, name: f.n, g: f.g, bbox: bboxOf(f.g) };
     const tracon = new Map();
@@ -191,7 +191,7 @@
 
   const MIL = /\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base Aérea|Fliegerhorst)\b/i;
   function suitable(a, o) {
-    if (MIL.test(a.name)) return false;
+    if (a.mil || MIL.test(a.name)) return false;
     if (!o.minRwy) return true;
     const len = o.paved ? a.paved : a.rwy;
     return len >= o.minRwy;
@@ -202,7 +202,7 @@
     const range = rangeNm(o.tas, o.minutes, o.overhead);
     // Look a bit shorter and longer than asked (25%-125% of the distance); routes far from the
     // chosen flight time pay a penalty, so they only win when the coverage is clearly better.
-    const lo = Math.max(10, range * (o.minFrac ?? 0.25)), hi = range * (o.maxFrac ?? 1.25);
+    const lo = Math.max(10, range * (o.minFrac ?? 0.15)), hi = range * (o.maxFrac ?? 1.25);
     const tEnd = o.t0 + (o.minutes + 30) * 60000;
     // Which kinds of controller count (o.kinds = {ctr, app, local, event}; all on by default)
     const K = Object.assign({ ctr: true, app: true, local: true, event: true }, o.kinds || {});

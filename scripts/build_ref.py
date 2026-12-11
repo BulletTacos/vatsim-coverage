@@ -76,12 +76,15 @@ with open(os.path.join(vatspy_dir, "VATSpy.dat"), encoding="utf-8", errors="repl
             sections[cur].append(line.split("|"))
 
 # ---------- OurAirports ----------
+# military fields aren't somewhere you can fly a civil flight into on VATSIM, so they're skipped
+MIL = re.compile(r"\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Airbase|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base A[eé]rea|Fliegerhorst|Air Station|Militar|Militaire|Base a[eé]rienne|BA \d+)\b", re.I)
 oa = {}
 with open(os.path.join(oa_dir, "airports.csv"), encoding="utf-8") as f:
     for r in csv.DictReader(f):
         if r["type"] in ("heliport", "closed", "balloonport", "seaplane_base"):
             continue
-        rec = {"ref": r["id"], "type": r["type"], "cont": r["continent"], "country": r["iso_country"]}
+        rec = {"ref": r["id"], "type": r["type"], "cont": r["continent"], "country": r["iso_country"],
+               "mil": bool(MIL.search(r["name"] + " " + (r.get("keywords") or "")))}
         for k in ("ident", "icao_code", "gps_code"):
             code = r[k].strip().upper()
             if code and code not in oa:
@@ -135,7 +138,8 @@ for row in sections.get("Airports", []):
     paved, anylen = rwy.get(o["ref"], [0, 0]) if o else (0, 0)
     cont = o["cont"] if o else ""
     twr = 1 if o and (o["ref"] in towered or t == 2) else 0
-    airports.append([icao, name.strip(), round(la, 4), round(lo, 4), t, paved, anylen, cont, twr])
+    mil = 1 if o and o.get("mil") else 0
+    airports.append([icao, name.strip(), round(la, 4), round(lo, 4), t, paved, anylen, cont, twr, mil])
     if lid and lid != icao and lid not in alias:
         alias[lid] = icao
 

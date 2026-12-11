@@ -196,7 +196,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211k"></script>
+<script src="core.js?v=20261211l"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -269,7 +269,7 @@ function updateHint() {
   const o = opts();
   if (o.pattern) { $("rangeHint").innerHTML = `Looking for an airport with a Tower (or a controller working top-down as one) for your whole <b>${o.minutes} min</b> of pattern work, then ${$("wxPref").value === "ifr" ? "IFR" : "VFR"} weather and quiet traffic.${o.minRwy ? ` Runway at least ${o.minRwy.toLocaleString()} ft${o.paved ? " paved" : ""}.` : ""}`; return; }
   const r = VC.rangeNm(o.tas, o.minutes, o.overhead);
-  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes close to that are preferred; shorter or longer ones (<b>${Math.round(r*0.25)}</b>–<b>${Math.round(r*1.25)} nm</b>) only win if their coverage is clearly better.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
+  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes close to that are preferred; shorter or longer ones (<b>${Math.round(r*0.15)}</b>–<b>${Math.round(r*1.25)} nm</b>) only win if their coverage is clearly better.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
 }
 
 // ---------- data ----------
