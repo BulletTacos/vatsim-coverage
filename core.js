@@ -187,11 +187,16 @@
       deps = deps.slice(0, 500);
     }
 
-    const tArrGuess = o.t0 + o.minutes * 60000;
+    // You need ATC when you land AND while you exit and taxi in, so arrivals are checked
+    // 10 minutes after touchdown. Candidates: covered at either the shortest or longest arrival time.
+    const BUF = 10 * 60000;
+    const tA1 = o.t0 + estMinutes(lo, o.tas, o.overhead) * 60000 + BUF, tA2 = o.t0 + estMinutes(hi, o.tas, o.overhead) * 60000 + BUF;
     const arrs = [];
     for (const a of P.list) {
       if (!suitable(a, o) || (!o.dep && !inRegion(a))) continue;
-      const cov = coverageAt(a.lat, a.lon, a.icao, tArrGuess, active, false, a.twr);
+      const c1 = coverageAt(a.lat, a.lon, a.icao, tA1, active, false, a.twr);
+      const c2 = coverageAt(a.lat, a.lon, a.icao, tA2, active, false, a.twr);
+      const cov = c1.lvl >= c2.lvl ? c1 : c2;
       if (cov.lvl > 0) arrs.push({ a, cov });
     }
 
@@ -209,7 +214,7 @@
     for (const p of pairs.slice(0, 4000)) {
       const mins = estMinutes(p.dist, o.tas, o.overhead);
       const tArr = o.t0 + mins * 60000;
-      const arr = coverageAt(p.r.a.lat, p.r.a.lon, p.r.a.icao, tArr, active, false, p.r.a.twr);
+      const arr = coverageAt(p.r.a.lat, p.r.a.lon, p.r.a.icao, tArr + BUF, active, false, p.r.a.twr);
       const n = Math.max(4, Math.min(24, Math.round(p.dist / 20)));
       let hit = 0; const enWho = new Map();
       for (let i = 1; i <= n; i++) {
