@@ -464,7 +464,8 @@ function drawCoverage(active, t0) {
     } else if (c.geo || c.geos) {
       for (const g of (c.geos || [c.geo])) {
         const k = c.kind + (g.id || g.name); if (seen.has(k)) continue; seen.add(k);
-        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: 1, opacity: fade, dashArray: gone || c.likely ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
+        const sub = P.secFreq && P.secFreq[g.id] && P.secFreq[g.id][1];   // a sub-sector worked by its parent
+        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: sub ? 0.5 : 1, opacity: fade * (sub ? .6 : 1), dashArray: gone || c.likely ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
       }
     } else if (c.circle) {
       L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, opacity: fade, fillOpacity: .16 * fade}).bindTooltip(tip).addTo(covLayer);
