@@ -180,7 +180,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211g"></script>
+<script src="core.js?v=20261211h"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -319,9 +319,24 @@ async function loadLive() {
   try { stats = await getJSON(RAW + "stats.json?t=" + Math.floor(Date.now() / 600000)); } catch (e) {}
   if (!list) { LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't get the live controller list right now. Try again in a minute."}; return; }
   const now = Date.now(), covs = [];
+  const evNow = COVS.filter(e => e.event && e.start <= now && e.end > now);
+  // is this controller working a running event? (their airport, an event airport inside their area)
+  const eventEndFor = cov => {
+    let end = 0;
+    for (const e of evNow) {
+      const hit = cov.kind === "local" ? cov.icao === e.icao
+        : cov.geo ? VC.inGeom(e.lon, e.lat, cov.geo)
+        : cov.circle ? VC.distNm(e.lat, e.lon, cov.circle.lat, cov.circle.lon) <= cov.circle.r
+        : cov.geos ? cov.geos.some(g => VC.inGeom(e.lon, e.lat, g)) : false;
+      if (hit && e.end > end) end = e.end;
+    }
+    return end || null;
+  };
   for (const c of list) {
     const bk = COVS.find(b => !b.event && b.cs === c.callsign && b.start <= now + 3600e3 && b.end > now);
-    const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null);
+    const probe = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(now + 3600e3).toISOString()}, P);
+    if (probe && probe.kind === "ctr" && !probe.unresolved && VC.extendCenter) { try { VC.extendCenter(probe, c.freq, c.atis, P); } catch (e) {} }
+    const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null, probe && !probe.unresolved ? eventEndFor(probe) : null);
     const cov = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(est.end).toISOString()}, P);
     if (!cov || cov.unresolved) continue;
     if (cov.kind === "ctr" && VC.extendCenter) { try { VC.extendCenter(cov, c.freq, c.atis, P); } catch (e) { console.warn("extendCenter", e); } }

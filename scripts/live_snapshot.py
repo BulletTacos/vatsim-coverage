@@ -11,7 +11,7 @@ Reads/writes, in the working folder:
   now.json      - the trimmed live controller list and airport traffic the web page reads
 Standard library only.
 """
-import json, math, re, sys, urllib.request, datetime
+import json, math, os, re, sys, urllib.request, datetime
 
 UA = {"User-Agent": "vatsim-coverage-planner (github.com/BulletTacos/vatsim-coverage)"}
 KEEP_PER_CALLSIGN = 40
@@ -86,6 +86,67 @@ def locate(cs):
     a = find_ap(parts[0])
     return AP[a] if a else None
 
+FIRB = {}
+for fid, f in ref.get("firs", {}).items():
+    xs = [x for poly in f["g"] for x in poly[0][0::2]]
+    ys = [y for poly in f["g"] for y in poly[0][1::2]]
+    if xs: FIRB[fid] = (min(xs), min(ys), max(xs), max(ys))
+
+# ---------- events (sessions worked for an event are kept out of the habit data) ----------
+DATA = os.path.dirname(sys.argv[1]) if len(sys.argv) > 1 else "."
+def _t(s):
+    return datetime.datetime.strptime(str(s)[:19].replace(" ", "T"), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+
+def event_context(now):
+    aps, booked = [], set()
+    for e in load(os.path.join(DATA, "events.json"), {}).get("events", []):
+        try:
+            if not (_t(e["start_time"]) <= now < _t(e["end_time"])): continue
+        except Exception:
+            continue
+        for a in e.get("airports") or []:
+            icao = find_ap(str(a.get("icao", "")).upper())
+            if icao: aps.append(icao)
+    for b in load(os.path.join(DATA, "bookings.json"), {}).get("bookings", []):
+        try:
+            if b.get("type") == "event" and _t(b["start"]) <= now < _t(b["end"]):
+                booked.add(str(b.get("callsign", "")).upper())
+        except Exception:
+            continue
+    return aps, booked
+
+def in_ring(x, y, r):
+    inside, j = False, len(r) - 2
+    for i in range(0, len(r), 2):
+        xi, yi, xj, yj = r[i], r[i + 1], r[j], r[j + 1]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+def in_fir(fid, lat, lon):
+    b = FIRB.get(fid)
+    if not b or not (b[0] <= lon <= b[2] and b[1] <= lat <= b[3]): return False
+    for poly in ref["firs"][fid]["g"]:
+        if in_ring(lon, lat, poly[0]) and not any(in_ring(lon, lat, h) for h in poly[1:]):
+            return True
+    return False
+
+def in_event(cs, aps, booked):
+    if cs in booked: return True
+    if not aps: return False
+    parts = cs.split("_"); typ = parts[-1]; mid = "_".join(parts[:-1])
+    if typ in ("CTR", "FSS"):
+        for k in (mid, parts[0]):
+            for fid in ref.get("firPrefix", {}).get(k, []):
+                if any(in_fir(fid, *AP[a]) for a in aps): return True
+        return False
+    a = find_ap(parts[0])
+    if not a: return False
+    if typ in ("APP", "DEP"):
+        return any(nm(*AP[a], *AP[x]) <= 60 for x in aps)
+    return a in aps
+
 # ---------- fetch ----------
 try:
     feed_url = get("https://status.vatsim.net/status.json")["data"]["v3"][0]
@@ -118,6 +179,7 @@ def traffic_near(loc, r):
 # ---------- controllers ----------
 current, out = {}, []
 state = load("state.json", {})
+EV_APS, EV_BOOKED = event_context(datetime.datetime.now(datetime.timezone.utc))
 for c in feed.get("controllers", []):
     cs = (c.get("callsign") or "").upper()
     m = SUFFIX.search(cs)
@@ -131,13 +193,14 @@ for c in feed.get("controllers", []):
     prev = state.get(key)
     prev = prev if isinstance(prev, dict) else {"t": 0, "n": 0}
     t = traffic_near(locate(cs), RADIUS[m.group(1)])
-    current[key] = {"s": now_s, "t": prev["t"] + (t or 0), "n": prev["n"] + (1 if t is not None else 0)}
+    current[key] = {"s": now_s, "t": prev["t"] + (t or 0), "n": prev["n"] + (1 if t is not None else 0),
+                    "ev": bool(prev.get("ev")) or in_event(cs, EV_APS, EV_BOOKED)}
     out.append({"cid": c.get("cid"), "freq": c.get("frequency"), "callsign": cs, "logon": logon.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "atis": " ".join(c.get("text_atis") or [])[:400], "traffic": t})
 
 # ---------- finished sessions ----------
 stats = load("stats.json", {})
-for k in ("callsign", "type", "cid", "traffic"):
+for k in ("callsign", "type", "cid", "traffic", "event"):
     stats.setdefault(k, {})
 ended = 0
 for key, v in state.items():
@@ -153,6 +216,13 @@ for key, v in state.items():
         continue
     mm = round(mins)
     typ = SUFFIX.search(cs).group(1)
+    if isinstance(v, dict) and v.get("ev"):
+        # event sessions run longer than everyday ones; keep them apart so they don't skew habits
+        el = stats["event"].setdefault(typ, [])
+        el.append(mm)
+        del el[:-1000]
+        ended += 1
+        continue
     for bucket, k, keep in (("callsign", cs, KEEP_PER_CALLSIGN), ("cid", cid, KEEP_PER_CALLSIGN), ("type", typ, KEEP_PER_TYPE)):
         lst = stats[bucket].setdefault(k, [])
         lst.append(mm)
@@ -169,7 +239,8 @@ stats["updated"] = now_s
 pat = load("patterns.json", {})
 pat.setdefault("samples", {}); pat.setdefault("cs", {}); pat.setdefault("ap", {})
 pat["samples"][slot] = pat["samples"].get(slot, 0) + 1
-for cs in {o["callsign"] for o in out}:
+ev_now = {k.split("|")[1] for k, v in current.items() if v.get("ev")}
+for cs in {o["callsign"] for o in out} - ev_now:
     d = pat["cs"].setdefault(cs, {})
     d[slot] = d.get(slot, 0) + 1
 for a, (g, i) in traffic.items():
@@ -203,4 +274,4 @@ for name, obj in (("state.json", current), ("stats.json", stats), ("patterns.jso
                   ("now.json", {"fetched": now_s, "controllers": out, "traffic": traffic})):
     with open(name, "w") as f:
         json.dump(obj, f, separators=(",", ":"))
-print(f"{len(out)} controllers, {len(pilots)} pilots online; {ended} sessions recorded; slot {slot}")
+print(f"{len(out)} controllers ({len(ev_now)} working events), {len(pilots)} pilots online; {ended} sessions recorded; slot {slot}")

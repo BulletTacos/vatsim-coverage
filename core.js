@@ -309,12 +309,14 @@
   }
 
   /* c = {callsign, logon, atis}; stats = {callsign:{cs:[mins]}, type:{TWR:[mins]}}; bookingEnd = ms or null */
-  function estimateEnd(c, stats, now, bookingEnd) {
+  function estimateEnd(c, stats, now, bookingEnd, eventEnd) {
     const cs = String(c.callsign).toUpperCase(), suf = cs.split("_").pop();
     const logon = parseUTC(c.logon), elapsed = Math.max(0, (now - logon) / 60000);
     const until = parseUntil(c.atis, now);
     if (until) return { end: until, src: "says so in their controller info", elapsed };
     if (bookingEnd && bookingEnd > now) return { end: bookingEnd, src: "their booking", elapsed };
+    // working an event: they'll most likely stay until it ends (their everyday habits don't apply)
+    if (eventEnd && eventEnd > now) return { end: eventEnd, src: "the event they're working", elapsed };
     const mine = c.cid != null && stats && stats.cid && stats.cid[c.cid] || [];
     const own = stats && stats.callsign && stats.callsign[cs] || [];
     const typ = stats && stats.type && stats.type[suf] || [];
