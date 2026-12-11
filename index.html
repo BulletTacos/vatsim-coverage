@@ -368,7 +368,7 @@ async function init() {
     META = { age, live: bk.live };
     const days = PAT && PAT.samples ? Object.values(PAT.samples).reduce((a, b) => a + b, 0) / 288 : 0;
     META.learn = days >= 0.1 ? ` · usual-coverage patterns: ${days < 1 ? "under a day" : Math.floor(days) + " day" + (days >= 2 ? "s" : "")} learned${days < 7 ? " (gets useful after about a week)" : ""}` : " · usual-coverage patterns: just started learning";
-    META.text = `${future} upcoming bookings worldwide and ${ev.length} events loaded · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
+    META.text = `${future} upcoming bookings worldwide and ${ev.length} upcoming events (through ${ev.length ? new Date(Math.max(...ev.map(e => VC.parseUTC(e.start_time)).filter(x => x))).toLocaleDateString("en-US", {month: "short", year: "numeric"}) : "—"}) · bookings ${bk.live ? "live from VATSIM" : age < 2 ? "updated just now" : `updated ${age} min ago`}${unresolved ? ` · ${unresolved} couldn't be placed on the map` : ""}`;
     if (MODE === "now") { try { await loadLive(); } catch (e) { console.error(e); LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't read the live controller list. It will retry in 2 minutes."}; } }
     try { drawStrip(); } catch (e) { console.error(e); }
     run();
