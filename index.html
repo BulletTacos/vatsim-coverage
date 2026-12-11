@@ -409,7 +409,8 @@ async function init() {
     if (MODE === "now") { try { await loadLive(); } catch (e) { console.error(e); LIVE = {...LIVE, loaded: true, covs: [], error: "Couldn't read the live controller list. It will retry in 2 minutes."}; } }
     try { drawStrip(); } catch (e) { console.error(e); }
     run();
-    setInterval(async () => { if (MODE === "now" && !document.hidden) { try { await loadLive(); } catch (e) { console.error(e); } run(); } }, 120000);
+    // no auto-refresh: results and the selected route stay put until you press Find routes
+    setInterval(() => { if (MODE === "now" && LIVE.when && Date.now() - LIVE.when > 5 * 60000) $("liveAge") && ($("liveAge").textContent = `data ${Math.round((Date.now() - LIVE.when) / 60000)} min old · press Find routes to refresh`); }, 60000);
   } catch (e) {
     $("status").textContent = `Couldn't load the data (${e && e.message ? e.message : e}). Try Ctrl+F5 to refresh.`;
     console.error(e);
@@ -663,7 +664,7 @@ function run() {
     const covs = runCovs();
     const res = o.pattern ? VC.findPatternSpots(o, P, covs) : VC.findRoutes(o, P, covs);
     $("status").innerHTML = MODE === "now"
-      ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · refreshes every 2 min${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
+      ? (LIVE.error ? esc(LIVE.error) : `<span class="live-dot"></span>${LIVE.covs.length} controllers online now · ${LIVE.live ? "live from VATSIM" : `as of ${Math.max(0, Math.round((Date.now() - LIVE.when) / 60000))} min ago`} · <span id="liveAge">press Find routes to refresh</span>${LIVE.learned ? ` · learned from ${LIVE.learned.toLocaleString()} past sessions` : ""}`)
       : esc((META.text || "") + (META.learn || ""));
     drawCoverage(MODE === "now" ? covs : (res.active || covs), o.t0);
     $("lgNote").textContent = MODE === "now" ? "Shaded areas are online now; dashed and faded means likely gone by your takeoff" : "Shaded areas are staffed at your takeoff time";
