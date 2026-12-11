@@ -49,6 +49,21 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .c-VFR{background:#2b8a3e}.c-MVFR{background:#1971c2}.c-IFR{background:#c92a2a}.c-LIFR{background:#ae3ec9}.c-{background:#868e96}
 .metar{font:11px var(--mono);color:var(--mute);overflow-wrap:anywhere;margin:-4px 0 8px}
 .tag2{font:600 11px var(--sans);padding:2px 7px;border-radius:99px;background:var(--okbg);color:var(--ok);margin-left:6px}
+.apl{display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:auto;transform:translate(-50%,-6px)}
+.apl .ic{font:700 11px var(--sans);color:#e9ecef;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap}
+.apl .bd{display:flex;gap:1px}
+.apl .bd i{font:700 10px/14px var(--sans);font-style:normal;width:14px;height:14px;text-align:center;border-radius:2px;color:#fff}
+.apl .bd i.D{background:#3b5bdb}.apl .bd i.G{background:#2f9e44}.apl .bd i.T{background:#e03131}.apl .bd i.A{background:#f2c12e;color:#1b1f1d}
+.apl .bd i.E{background:#ae3ec9}
+.apl .bd i.maybe{opacity:.45;outline:1px dashed #fff;outline-offset:-1px}
+.apl .bd i.gone{opacity:.35}
+.secl{font:700 11px var(--sans);color:#e9ecef;background:rgba(20,24,22,.85);border:1px solid #8a8f8c;border-radius:2px;padding:1px 4px;white-space:nowrap;transform:translate(-50%,-50%)}
+.secl.app{border-color:#ff6b4a;color:#ff8f75}
+#map.lo .secl{display:none}
+#map.far .apl .bd{gap:0}
+#map.far .apl .bd i{width:9px;height:3px;font-size:0;line-height:0;border-radius:0;outline:0}
+#map.far .apl .ic{font-size:10px}
+#map.far .rtname{display:none}
 .hint{font-size:13px;color:var(--mute);margin-top:10px}
 .hint b{color:var(--ink);font-family:var(--mono)}
 .status{font-size:12px;color:var(--mute)}
@@ -58,8 +73,8 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 .strip>div.past{opacity:.25}
 .strip .stk{display:flex;flex-direction:column;justify-content:flex-end;min-height:2px;border-radius:2px 2px 0 0}
 .evlane{position:relative;margin-top:8px}
-.evlane .ev{position:absolute;height:22px;border-radius:5px;background:rgba(245,159,0,.18);border:1px solid #f59f00;color:var(--ink);font-size:12px;line-height:20px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.evlane .ev:hover{background:rgba(245,159,0,.35)}
+.evlane .ev{position:absolute;height:22px;border-radius:5px;background:rgba(174,62,201,.2);border:1px solid #be4bdb;color:var(--ink);font-size:12px;line-height:20px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.evlane .ev:hover{background:rgba(174,62,201,.38)}
 .evlane .ev b{font-family:var(--mono);font-weight:600;margin-right:4px}
 .evnone{font-size:12px;color:var(--mute);margin-top:6px}
 .strip i{display:block;background:var(--accent);min-height:0}
@@ -166,10 +181,10 @@ td.mono{font-family:var(--mono)}
   <div class="side">
     <div id="map"></div>
     <div class="lg">
-      <span><i class="sw" style="background:#1d7a46"></i>Center</span>
-      <span><i class="sw" style="background:#1f5f8b"></i>Approach</span>
-      <span><i class="sw" style="background:#d9480f"></i>Tower/Ground/Clearance</span>
-      <span><i class="sw" style="background:transparent;border:2px solid #f59f00;border-radius:50%"></i>Event airport</span>
+      <span><i class="sw" style="background:rgba(106,191,105,.35);border:1px solid #6abf69"></i>Center</span>
+      <span><i class="sw" style="background:transparent;border:2px solid #ff6b4a"></i>Approach</span>
+      <span class="apl" style="transform:none;flex-direction:row"><span class="bd"><i class="D">D</i><i class="G">G</i><i class="T">T</i><i class="A">A</i><i class="E">E</i></span></span>
+      <span>Clearance · Ground · Tower · ATIS · Event (faded/dashed = usually on or leaving)</span>
       <span id="lgNote">Shaded areas are staffed at your takeoff time</span>
     </div>
     <details class="card" id="activeBox" style="margin-top:10px;max-height:40vh;overflow:auto"><summary id="activeSum">Positions booked at your takeoff time</summary><div id="activeList"></div></details>
@@ -180,7 +195,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211h"></script>
+<script src="core.js?v=20261211j"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -309,6 +324,7 @@ async function loadLive() {
   try {
     const f = await getJSON("https://data.vatsim.net/v3/vatsim-data.json", 6000);
     LIVE_TRAFFIC = trafficFrom(f.pilots || []);
+    LIVE_ATIS = new Set((f.atis || []).map(a => VC.findAirport(String(a.callsign || "").toUpperCase().split("_")[0], P)).filter(Boolean).map(a => a.icao));
     list = (f.controllers || []).filter(c => c.facility > 0 && /_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$/i.test(c.callsign || "") && c.frequency !== "199.998")
       .map(c => ({cid: c.cid, freq: c.frequency, callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
     when = Date.parse(f.general?.update_timestamp) || Date.now(); live = true;
@@ -455,47 +471,71 @@ const map = L.map("map", {worldCopyJump: true}).setView([39.5, -98], 4);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${dark ? "World_Dark_Gray_Base" : "World_Light_Gray_Base"}/MapServer/tile/{z}/{y}/{x}`, {maxZoom: 16, attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"}).addTo(map);
 const covLayer = L.layerGroup().addTo(map), routeLayer = L.layerGroup().addTo(map);
-const COL = {ctr: "#1d7a46", app: "#1f5f8b", local: "#d9480f"};
+// same look as VATSIM Radar: green Centers, orange-red Approach, D/G/T/A letter badges at airports
+const COL = {ctr: "#6abf69", app: "#ff6b4a", local: "#e03131"};
+const LETTER = {DEL: "D", GND: "G", RMP: "G", TWR: "T"};
+let LIVE_ATIS = new Set();
+const labelLayer = L.layerGroup();
 const ringLL = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push([r[i + 1], r[i]]); return o; };
 // Plan ahead: show what is staffed at takeoff. Right now: show everyone online now,
 // faded if they will probably be gone by your takeoff time.
 function drawCoverage(active, t0) {
   covLayer.clearLayers();
-  const seen = new Set(), tShow = MODE === "now" ? Date.now() : t0;
+  const seen = new Set(), tShow = MODE === "now" ? Date.now() : t0, airports = new Map();
+  const apAt = (icao, lat, lon) => { if (!airports.has(icao)) airports.set(icao, {icao, lat, lon, pos: [], ev: null}); return airports.get(icao); };
   for (const c of active) {
     if (tShow < c.start || tShow >= c.end) continue;
-    const gone = c.end <= t0, fade = gone ? .35 : c.likely ? Math.max(.35, c.p) : 1;
+    const gone = c.end <= t0, maybe = !!c.likely, fade = gone ? .35 : maybe ? Math.max(.35, c.p) : 1;
     const tip = c.live
       ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
-      : c.likely ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
+      : maybe ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
       : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtRange(c.start, c.end))}`;
-    if (c.event) {
-      if (seen.has("ev" + c.icao)) continue; seen.add("ev" + c.icao);
-      L.circleMarker([c.lat, c.lon], {radius: 10, color: "#f59f00", weight: 3, opacity: fade, fillColor: "#f59f00", fillOpacity: .2 * fade})
-        .bindTooltip(`Event: ${esc(c.event)}<br>${esc(c.icao)} · ${esc(fmtRange(c.start, c.end))}`).addTo(covLayer);
-    } else if (c.kind === "local") {
-      if (seen.has(c.icao)) continue; seen.add(c.icao);
-      L.circleMarker([c.lat, c.lon], {radius: 5, color: COL.local, weight: 2, opacity: fade, fillOpacity: .8 * fade}).bindTooltip(tip).addTo(covLayer);
-    } else if (c.geo || c.geos) {
-      for (const g of (c.geos || [c.geo])) {
-        const k = c.kind + (g.id || g.name); if (seen.has(k)) continue; seen.add(k);
-        const sub = P.secFreq && P.secFreq[g.id] && P.secFreq[g.id][1];   // a sub-sector worked by its parent
-        L.polygon(g.g.map(p => p.map(ringLL)), {color: COL[c.kind], weight: sub ? 0.5 : 1, opacity: fade * (sub ? .6 : 1), dashArray: gone || c.likely ? "4 4" : null, fillOpacity: (c.kind === "ctr" ? .1 : .16) * fade}).bindTooltip(tip, {sticky: true}).addTo(covLayer);
-      }
+    if (c.event) { const a = apAt(c.icao, c.lat, c.lon); a.ev = a.ev || c; continue; }
+    if (c.kind === "local") { apAt(c.icao, c.lat, c.lon).pos.push({L: LETTER[c.suf] || "T", gone, maybe, tip}); continue; }
+    if (c.geo || c.geos) {
+      (c.geos || [c.geo]).forEach((g, gi) => {
+        const k = c.kind + (g.id || g.name); if (seen.has(k)) return; seen.add(k);
+        const sub = P.secFreq && P.secFreq[g.id] && P.secFreq[g.id][1];
+        const ext = c.kind === "ctr" && gi > 0;                       // a sector they're extending to
+        const style = c.kind === "ctr"
+          ? {color: COL.ctr, weight: sub ? .5 : 1, opacity: fade * (sub ? .5 : .9), dashArray: ext || sub || gone || maybe ? "5 5" : null, fillColor: COL.ctr, fillOpacity: (ext ? .06 : .13) * fade}
+          : {color: COL.app, weight: 2, opacity: fade, dashArray: gone || maybe ? "5 5" : null, fillOpacity: .04 * fade};
+        L.polygon(g.g.map(p => p.map(ringLL)), style).bindTooltip(tip, {sticky: true}).addTo(covLayer);
+        if (!sub && !ext) {   // a label box like VATSIM Radar's, at the middle of the area
+          const b = g.bbox, txt = c.kind === "ctr" ? (g.id || "").replace(/-.*/, "") : c.cs.split("_")[0];
+          L.marker([(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], {interactive: false, icon: L.divIcon({className: "", html: `<div class="secl ${c.kind === "app" ? "app" : ""}">${esc(txt)}</div>`, iconSize: null})}).addTo(covLayer);
+        }
+      });
     } else if (c.circle) {
-      L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 1, opacity: fade, fillOpacity: .16 * fade}).bindTooltip(tip).addTo(covLayer);
+      L.circle([c.circle.lat, c.circle.lon], {radius: c.circle.r * 1852, color: COL.app, weight: 2, opacity: fade, dashArray: gone || maybe ? "5 5" : null, fillOpacity: .04 * fade}).bindTooltip(tip).addTo(covLayer);
     }
   }
+  if (MODE === "now") for (const icao of LIVE_ATIS) { const ap = P.ap.get(icao); if (ap) apAt(icao, ap.lat, ap.lon).atis = true; }
+  for (const a of airports.values()) {
+    const order = {D: 0, G: 1, T: 2}, letters = new Map();
+    for (const p of a.pos) { const prev = letters.get(p.L); if (!prev || (prev.maybe || prev.gone) && !(p.maybe || p.gone)) letters.set(p.L, p); }
+    if (!letters.size && !a.ev && !(a.atis && a.pos.length)) { if (!a.atis) continue; }
+    if (!letters.size && !a.ev) continue;                            // ATIS alone isn't worth a label
+    const badges = [...letters.entries()].sort((x, y) => order[x[0]] - order[y[0]]).map(([L, p]) => `<i class="${L} ${p.maybe ? "maybe" : ""} ${p.gone ? "gone" : ""}">${L}</i>`).join("")
+      + (a.atis ? `<i class="A">A</i>` : "") + (a.ev ? `<i class="E">E</i>` : "");
+    const tip = [...a.pos.map(p => p.tip), a.ev ? `Event: ${esc(a.ev.event)} · ${esc(fmtRange(a.ev.start, a.ev.end))}` : "", a.atis ? "ATIS online" : ""].filter(Boolean).join("<hr style='margin:3px 0;border:0;border-top:1px solid #ccc'>");
+    L.marker([a.lat, a.lon], {icon: L.divIcon({className: "", html: `<div class="apl"><span class="ic">${esc(a.icao)}</span><span class="bd">${badges}</span></div>`, iconSize: null})})
+      .bindTooltip(tip, {direction: "top", offset: [0, -14]}).addTo(covLayer);
+  }
 }
+// zoomed out: letter badges shrink to thin colored bars, like VATSIM Radar
+const syncZoom = () => { const el = document.getElementById("map"), z = map.getZoom(); el.classList.toggle("lo", z < 4); el.classList.toggle("far", z < 6); };
+map.on("zoomend", syncZoom); syncZoom();
 let ROUTES = [];
 function gcLine(a, b) { const pts = []; for (let i = 0; i <= 20; i++) pts.push(VC.interp(a.lat, a.lon, b.lat, b.lon, i / 20)); return pts; }
 function drawRoutes(sel) {
   routeLayer.clearLayers();
   ROUTES.forEach((r, i) => {
     const on = i === sel;
-    if (r.pattern) { L.circleMarker([r.dep.lat, r.dep.lon], {radius: on ? 9 : 6, color: on ? "#b3261e" : "#5d6661", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(r.dep.icao)} ${esc(r.dep.name)}`, {permanent: on, direction: "top", offset: [0, -8]}).addTo(routeLayer).on("click", () => select(i)); return; }
-    L.polyline(gcLine(r.dep, r.arr), {color: on ? "#b3261e" : "#5d6661", weight: on ? 4 : 2, opacity: on ? 1 : .55, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
-    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 7, color: "#b3261e", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(a.icao)} ${esc(a.name)}`, {permanent: true, direction: "top", offset: [0, -8]}).addTo(routeLayer);
+    if (r.pattern) { L.circleMarker([r.dep.lat, r.dep.lon], {radius: on ? 9 : 6, color: on ? "#ffffff" : "#8a8f8c", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(r.dep.icao)} ${esc(r.dep.name)}`, {permanent: on, direction: "top", offset: [0, -8]}).addTo(routeLayer).on("click", () => select(i)); return; }
+    if (on) L.polyline(gcLine(r.dep, r.arr), {color: "#000", weight: 7, opacity: .45}).addTo(routeLayer);
+    L.polyline(gcLine(r.dep, r.arr), {color: on ? "#ffffff" : "#8a8f8c", weight: on ? 3.5 : 2, opacity: on ? 1 : .5, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
+    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 6, color: "#ffffff", weight: 3, fillColor: "#1b1f1d", fillOpacity: 1}).bindTooltip(`${esc(a.name)}`, {permanent: true, direction: "bottom", offset: [0, 10], className: "rtname"}).addTo(routeLayer);
   });
 }
 function select(i) {
