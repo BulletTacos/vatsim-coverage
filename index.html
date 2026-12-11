@@ -32,6 +32,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute
 input,select{font:15px var(--sans);color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:7px;padding:9px 10px;min-height:42px;width:100%}
 input[type=number]{font-family:var(--mono)}
 button{font:600 15px var(--sans);min-height:42px;padding:0 18px;border-radius:7px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+button.dirty{background:#f59f00;color:#1b1f1d}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .modes{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
@@ -171,7 +172,7 @@ td.mono{font-family:var(--mono)}
   <div class="strip" id="strip" role="list" aria-label="Booked positions every 30 minutes"></div>
   <div class="axis" id="axis"></div>
   <div class="evlane" id="evlane"></div>
-  <div class="hint">Each bar is 30 minutes. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to plan for that time.</div>
+  <div class="hint">Each bar is 30 minutes. Solid is booked; the lighter top is controllers who usually log on then without booking (learned from the live network). Tap a bar to set that time, then press Find routes.</div>
 </section>
 
 <div class="main">
@@ -250,7 +251,7 @@ let MODE = saved.mode || "now";
 function setMode(m) {
   MODE = m; document.body.classList.toggle("now", m === "now");
   $("mNow").classList.toggle("on", m === "now"); $("mPlan").classList.toggle("on", m === "plan");
-  save(); if (P) { if (m === "now" && !LIVE.loaded) loadLive().then(run); else run(); }
+  save(); updateHint(); markDirty();
 }
 const CHK = ["kCtr","kApp","kLocal","kEvent","kUsual","pattern"];
 for (const k of CHK) if (saved[k] != null) $(k).checked = saved[k];
@@ -454,17 +455,17 @@ function drawEvents(start, region) {
 ${esc(fmtT(e.start))}–${esc(fmtT(e.end))} MT · click to plan for it"><b>${esc(e.aps.slice(0, 2).join(" "))}</b>${esc(e.name)}</div>`).join("")
     : "";
   const note = document.getElementById("evnone") || Object.assign(document.createElement("div"), {id: "evnone", className: "evnone"});
-  note.textContent = evs.length ? `${evs.length} event${evs.length > 1 ? "s" : ""} this day${region ? " in " + $("region").selectedOptions[0].text : ""}. Click one to plan for it.` : `No VATSIM events this day${region ? " in " + $("region").selectedOptions[0].text : ""}.`;
+  note.textContent = evs.length ? `${evs.length} event${evs.length > 1 ? "s" : ""} this day${region ? " in " + $("region").selectedOptions[0].text : ""}. Click one to set its time, then press Find routes.` : `No VATSIM events this day${region ? " in " + $("region").selectedOptions[0].text : ""}.`;
   $("evlane").after(note);
 }
 $("evlane").addEventListener("click", e => {
   const el = e.target.closest("[data-t]"); if (!el) return;
   const t = Math.ceil(+el.dataset.t / 1800e3) * 1800e3, p = mtParts(t);
-  $("time").value = `${p.hour}:${p.minute}`; drawStrip(); run();
+  $("time").value = `${p.hour}:${p.minute}`; drawStrip(); markDirty();
 });
 $("strip").addEventListener("click", e => {
   const t = e.target.closest("[data-t]"); if (!t) return;
-  const p = mtParts(+t.dataset.t); $("time").value = `${p.hour}:${p.minute}`; drawStrip(); run();
+  const p = mtParts(+t.dataset.t); $("time").value = `${p.hour}:${p.minute}`; drawStrip(); markDirty();
 });
 
 // ---------- map ----------
@@ -677,27 +678,31 @@ function run() {
   }, 20);
 }
 
-$("ac").addEventListener("change", () => { const a = AC.find(x => x.id === $("ac").value); if (a.id !== "CUSTOM") $("tas").value = a.tas; updateHint(); save(); });
-for (const id of ["tas","mins"]) $(id).addEventListener("input", updateHint);
-$("date").addEventListener("change", () => { drawStrip(); run(); });
-$("time").addEventListener("change", () => { drawStrip(); run(); });
-$("region").addEventListener("change", () => { drawStrip(); run(); });
-$("go").addEventListener("click", async () => { if (MODE === "now") await loadLive(); run(); });
+// Settings never rerun the search on their own: they mark Find routes, which does the work.
+function markDirty() { $("go").classList.add("dirty"); $("go").textContent = "Find routes (settings changed)"; }
+function clearDirty() { $("go").classList.remove("dirty"); $("go").textContent = "Find routes"; }
+$("ac").addEventListener("change", () => { const a = AC.find(x => x.id === $("ac").value); if (a.id !== "CUSTOM") $("tas").value = a.tas; updateHint(); save(); markDirty(); });
+for (const id of ["tas","mins"]) $(id).addEventListener("input", () => { updateHint(); markDirty(); });
+$("date").addEventListener("change", () => { drawStrip(); markDirty(); });
+$("time").addEventListener("change", () => { drawStrip(); markDirty(); });
+$("region").addEventListener("change", () => { drawStrip(); markDirty(); });
+$("go").addEventListener("click", async () => { if (MODE === "now") { try { await loadLive(); } catch (e) { console.error(e); } } clearDirty(); run(); });
 $("mNow").addEventListener("click", () => setMode("now"));
 $("mPlan").addEventListener("click", () => setMode("plan"));
-$("ready").addEventListener("change", run);
-for (const k of CHK) $(k).addEventListener("change", () => { if (!["kCtr","kApp","kLocal","kEvent"].some(x => $(x).checked)) $(k).checked = true; drawStrip(); run(); });
-for (const k of ["wxPref","trPref"]) $(k).addEventListener("change", run);
+$("ready").addEventListener("change", markDirty);
+for (const k of CHK) $(k).addEventListener("change", () => { if (!["kCtr","kApp","kLocal","kEvent"].some(x => $(x).checked)) $(k).checked = true; drawStrip(); updateHint(); markDirty(); });
+for (const k of ["wxPref","trPref"]) $(k).addEventListener("change", markDirty);
 function syncPattern() {
   const on = $("pattern").checked;
   if (on) $("trPref").value = "quiet";
   $("trPref").disabled = on;
   $("trPref").title = on ? "Closed traffic always looks for quiet airports" : "";
 }
-$("pattern").addEventListener("change", () => { if (!$("pattern").checked) $("trPref").value = ""; syncPattern(); run(); });
+$("pattern").addEventListener("change", () => { if (!$("pattern").checked) $("trPref").value = ""; syncPattern(); updateHint(); markDirty(); });
 syncPattern();
 document.body.classList.toggle("now", MODE === "now"); $("mNow").classList.toggle("on", MODE === "now"); $("mPlan").classList.toggle("on", MODE === "plan");
-$("dep").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+$("dep").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+$("dep").addEventListener("input", markDirty);
 updateHint();
 init();
 }
