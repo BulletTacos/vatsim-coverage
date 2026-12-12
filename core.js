@@ -278,15 +278,23 @@
     for (const r of scored) r.bonus = (r.bonus || 0) - r.timePenalty;
     scored.sort((x, y) => ((y.score + (y.bonus || 0)) - (x.score + (x.bonus || 0))) || (y.ncs - x.ncs) || ((y.dep.type % 3 + y.arr.type % 3) - (x.dep.type % 3 + x.arr.type % 3)) || (y.dist - x.dist));
 
-    const out = [], perDep = {}, perArr = {};
+    // One card per area of the world, so the list shows the best spots around the globe instead of
+    // ten variations on one well-staffed region. A route belongs to an existing card's area when its
+    // midpoint is near that card's midpoint; it then becomes one of that card's alternates.
+    // With a departure typed in, each destination gets its own card instead.
+    const mid = r => interp(r.dep.lat, r.dep.lon, r.arr.lat, r.arr.lon, 0.5);
+    const near = Math.max(120, Math.min(300, range * 0.75));
+    // the main Center the route flies under (a big Center like Atlanta counts as one area)
+    const mainCtr = r => { const c = [...r.enWho, ...r.depCov.who, ...r.arrCov.who].find(w => w.kind === "ctr" && !w.event); return c ? c.cs.split("_")[0] : null; };
+    const out = [];
     for (const s of scored) {
-      if (!o.dep && (perDep[s.dep.icao] || 0) >= 2) continue;
-      if ((perArr[s.arr.icao] || 0) >= (o.dep ? 1 : 2)) continue;
-      if (!o.dep && out.some(x => x.dep.icao === s.arr.icao && x.arr.icao === s.dep.icao)) continue;
-      perDep[s.dep.icao] = (perDep[s.dep.icao] || 0) + 1;
-      perArr[s.arr.icao] = (perArr[s.arr.icao] || 0) + 1;
-      out.push(s);
-      if (out.length >= (o.max || 10)) break;
+      const same = x => (x.dep.icao === s.dep.icao && x.arr.icao === s.arr.icao) || (x.dep.icao === s.arr.icao && x.arr.icao === s.dep.icao);
+      const m = mid(s), c = mainCtr(s);
+      const g = o.dep ? out.find(x => x.arr.icao === s.arr.icao)
+        : out.find(x => (c && x._ctr === c) || distNm(m[0], m[1], x._mid[0], x._mid[1]) <= near);
+      if (!g) { if (out.length >= (o.max || 10)) continue; s._mid = m; s._ctr = c; s.alts = []; out.push(s); continue; }
+      if (g.alts.length >= 12 || same(g) || g.alts.some(same)) continue;
+      g.alts.push(s);
     }
     return { range, lo, hi, routes: out, depCount: deps.length, arrCount: arrs.length, active };
   }

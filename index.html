@@ -68,6 +68,12 @@ body.now .plan-only{display:none!important}body:not(.now) .now-only{display:none
 #map.far .apl .bd i{width:9px;height:3px;font-size:0;line-height:0;border-radius:0;outline:0}
 #map.far .apl .ic{font-size:10px}
 #map.far .rtname{display:none}
+details.alts{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+details.alts summary{font-size:13px}
+.alt{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px}
+.alt:hover{background:var(--field)}
+.alt b{font-family:var(--mono)}
+.alt span:not(.score){color:var(--mute);white-space:nowrap}
 .hint{font-size:13px;color:var(--mute);margin-top:10px}
 .hint b{color:var(--ink);font-family:var(--mono)}
 .status{font-size:12px;color:var(--mute)}
@@ -201,7 +207,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261211m"></script>
+<script src="core.js?v=20261212a"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -614,6 +620,8 @@ const svc = (cov, a) => {
                : `<br><small>Non-towered field: ${by} gives your IFR clearance; self-announce on CTAF</small>`;
 };
 function render(res, o) {
+  if (res.routes !== ROUTES) OPEN_ALTS = new Set();
+  LAST_O = o;
   ROUTES = res.routes || [];
   if (res.error) { $("results").innerHTML = `<div class="msg">${esc(res.error)}</div>`; drawRoutes(-1); return; }
   if (!ROUTES.length) {
@@ -623,8 +631,8 @@ function render(res, o) {
     drawRoutes(-1); return;
   }
   const head = MODE === "now"
-    ? `Best ${ROUTES.length} routes if you take off at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${Math.round((o.t0 - Date.now()) / 60000)} min from now`
-    : `Best ${ROUTES.length} routes for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}`;
+    ? `Best route in each of ${ROUTES.length} areas if you take off at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${Math.round((o.t0 - Date.now()) / 60000)} min from now`
+    : `Best route in each of ${ROUTES.length} areas for takeoff at ${esc(fmtT(o.t0))} MT (${esc(fmtZ(o.t0))}), ${esc(fmtD(o.t0))}`;
   $("results").innerHTML = `<div class="status" style="margin-bottom:8px">${o.pattern ? head.replace("routes", "airports for closed traffic").replace("if you take off", "starting").replace("for takeoff", "starting") : head}</div>` + ROUTES.map((r, i) => {
     const cls = r.score >= 80 ? "s-hi" : r.score >= 55 ? "s-mid" : "s-lo";
     if (r.pattern) {
@@ -654,11 +662,30 @@ function render(res, o) {
         <div class="leg"><span class="k">Arrival</span><div class="bar"><i style="width:${pct(r.arrCov.lvl)}%"></i></div><span class="who">${whoList(r.arrCov.who, r.tArr)}${svc(r.arrCov, r.arr)}</span></div>
       </div>
       <div class="links"><a href="${esc(sb)}" target="_blank" rel="noopener">Plan in SimBrief</a><a href="https://skyvector.com/airport/${esc(r.arr.icao)}" target="_blank" rel="noopener">${esc(r.arr.icao)} on SkyVector</a></div>
+      ${r.alts && r.alts.length ? `<details class="alts" ${OPEN_ALTS.has(i) ? "open" : ""} data-i="${i}"><summary>${r.alts.length} more route${r.alts.length > 1 ? "s" : ""} in this area</summary>
+        ${r.alts.map((a, j) => `<div class="alt" data-i="${i}" data-j="${j}"><b>${esc(a.dep.icao)} → ${esc(a.arr.icao)}</b><span>${Math.round(a.dist)} nm · ~${Math.round(a.mins)} min</span><span class="score ${a.score >= 80 ? "s-hi" : a.score >= 55 ? "s-mid" : "s-lo"}">${a.score}%</span></div>`).join("")}
+      </details>` : ""}
     </div>`;
   }).join("");
   select(0);
 }
-$("results").addEventListener("click", e => { if (e.target.closest("a")) return; const el = e.target.closest(".route"); if (el) select(+el.dataset.i); });
+// alternates: clicking one swaps it onto the card (and the map); the old one moves into the list
+let OPEN_ALTS = new Set(), LAST_O = null;
+$("results").addEventListener("toggle", e => { const d = e.target.closest && e.target.closest("details.alts"); if (d) d.open ? OPEN_ALTS.add(+d.dataset.i) : OPEN_ALTS.delete(+d.dataset.i); }, true);
+$("results").addEventListener("click", e => {
+  if (e.target.closest("a")) return;
+  const alt = e.target.closest(".alt");
+  if (alt) {
+    const i = +alt.dataset.i, j = +alt.dataset.j, cur = ROUTES[i], pick = cur.alts[j];
+    const rest = cur.alts.filter((_, k) => k !== j); cur.alts = [];
+    pick.alts = [cur, ...rest].sort((x, y) => y.score - x.score); pick._mid = cur._mid;
+    ROUTES[i] = pick; OPEN_ALTS.add(i);
+    render({routes: ROUTES}, LAST_O); select(i);
+    return;
+  }
+  if (e.target.closest("summary")) return;
+  const el = e.target.closest(".route"); if (el) select(+el.dataset.i);
+});
 
 function renderActive(active, o) {
   if (MODE === "now") {
