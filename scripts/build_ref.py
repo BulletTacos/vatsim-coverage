@@ -77,13 +77,13 @@ with open(os.path.join(vatspy_dir, "VATSpy.dat"), encoding="utf-8", errors="repl
 
 # ---------- OurAirports ----------
 # military fields aren't somewhere you can fly a civil flight into on VATSIM, so they're skipped
-MIL = re.compile(r"\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Airbase|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base A[eé]rea|Fliegerhorst|Air Station|Militar|Militaire|Base a[eé]rienne|BA \d+)\b", re.I)
+MIL = re.compile(r"\b(AFB|AB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Airbase|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base A[eé]rea|Fliegerhorst|Air Station|Militar|Militaire|Base a[eé]rienne|BA \d+)\b", re.I)
 oa = {}
 with open(os.path.join(oa_dir, "airports.csv"), encoding="utf-8") as f:
     for r in csv.DictReader(f):
         if r["type"] in ("heliport", "closed", "balloonport", "seaplane_base"):
             continue
-        rec = {"ref": r["id"], "type": r["type"], "cont": r["continent"], "country": r["iso_country"],
+        rec = {"ref": r["id"], "type": r["type"], "cont": r["continent"], "country": r["iso_country"], "sched": r.get("scheduled_service") == "yes",
                # military if its name says so and it has no airline service (joint civil/military
                # airports like Saigon or Taichung stay in)
                "mil": bool(MIL.search(r["name"])) and r.get("scheduled_service") != "yes"}
@@ -140,7 +140,8 @@ for row in sections.get("Airports", []):
     paved, anylen = rwy.get(o["ref"], [0, 0]) if o else (0, 0)
     cont = o["cont"] if o else ""
     twr = 1 if o and (o["ref"] in towered or t == 2) else 0
-    mil = 1 if o and o.get("mil") else 0
+    # military: named as an air base (in OurAirports or VAT-Spy) and no airline service
+    mil = 1 if o and (o.get("mil") or (MIL.search(name) and not o.get("sched"))) else 0
     airports.append([icao, name.strip(), round(la, 4), round(lo, 4), t, paved, anylen, cont, twr, mil])
     if lid and lid != icao and lid not in alias:
         alias[lid] = icao

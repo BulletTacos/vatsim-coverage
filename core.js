@@ -191,7 +191,7 @@
 
   const MIL = /\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base Aérea|Fliegerhorst)\b/i;
   function suitable(a, o) {
-    if (a.mil || MIL.test(a.name)) return false;
+    if (a.mil) return false;   // flagged when the reference data is built (air bases without airline service)
     if (!o.minRwy) return true;
     const len = o.paved ? a.paved : a.rwy;
     return len >= o.minRwy;
