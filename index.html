@@ -207,7 +207,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261212b"></script>
+<script src="core.js?v=20261213a"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -301,7 +301,15 @@ async function loadEvents() {
   try { return (await getJSON("data/events.json")).events || []; } catch (e) { return []; }
 }
 // ---------- traffic ----------
-let LIVE_TRAFFIC = {}, AP_GRID = null;
+let LIVE_TRAFFIC = {}, AP_GRID = null, LIVE_PILOTS = null;
+// aircraft near a controller (same radii the data job uses: 30 nm local, 60 Approach, 250 Center)
+const TR_RADIUS = {DEL: 30, GND: 30, TWR: 30, RMP: 30, APP: 60, DEP: 60, CTR: 250, FSS: 400};
+function trafficNear(cov) {
+  if (!LIVE_PILOTS || cov.lat == null) return null;
+  const r = TR_RADIUS[cov.suf] || 60;
+  let n = 0; for (const [la, lo] of LIVE_PILOTS) if (Math.abs(la - cov.lat) < r / 50 + 1 && VC.distNm(la, lo, cov.lat, cov.lon) <= r) n++;
+  return n;
+}
 function nearestAp(la, lo) {
   if (!AP_GRID) { AP_GRID = new Map(); for (const a of P.list) { const k = Math.floor(a.lat) + "," + Math.floor(a.lon); if (!AP_GRID.has(k)) AP_GRID.set(k, []); AP_GRID.get(k).push(a); } }
   let best = null, bd = 3;
@@ -336,6 +344,7 @@ async function loadLive() {
   try {
     const f = await getJSON("https://data.vatsim.net/v3/vatsim-data.json", 6000);
     LIVE_TRAFFIC = trafficFrom(f.pilots || []);
+    LIVE_PILOTS = (f.pilots || []).filter(p => p.latitude != null).map(p => [p.latitude, p.longitude]);
     LIVE_ATIS = new Set((f.atis || []).map(a => VC.findAirport(String(a.callsign || "").toUpperCase().split("_")[0], P)).filter(Boolean).map(a => a.icao));
     list = (f.controllers || []).filter(c => c.facility > 0 && /_(DEL|GND|TWR|RMP|APP|DEP|CTR|FSS)$/i.test(c.callsign || "") && c.frequency !== "199.998")
       .map(c => ({cid: c.cid, freq: c.frequency, callsign: c.callsign.toUpperCase(), logon: c.logon_time, atis: (c.text_atis || []).join(" ")}));
@@ -364,7 +373,8 @@ async function loadLive() {
     const bk = COVS.find(b => !b.event && b.cs === c.callsign && b.start <= now + 3600e3 && b.end > now);
     const probe = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(now + 3600e3).toISOString()}, P);
     if (probe && probe.kind === "ctr" && !probe.unresolved && VC.extendCenter) { try { VC.extendCenter(probe, c.freq, c.atis, P); } catch (e) {} }
-    const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null, probe && !probe.unresolved ? eventEndFor(probe) : null);
+    const tr = c.traffic != null ? c.traffic : probe && !probe.unresolved ? trafficNear(probe) : null;
+    const est = VC.estimateEnd(c, stats, now, bk ? bk.end : null, probe && !probe.unresolved ? eventEndFor(probe) : null, tr);
     const cov = VC.resolveBooking({callsign: c.callsign, start: c.logon, end: new Date(est.end).toISOString()}, P);
     if (!cov || cov.unresolved) continue;
     if (cov.kind === "ctr" && VC.extendCenter) { try { VC.extendCenter(cov, c.freq, c.atis, P); } catch (e) { console.warn("extendCenter", e); } }

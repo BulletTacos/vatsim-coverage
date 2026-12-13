@@ -317,7 +317,9 @@
   }
 
   /* c = {callsign, logon, atis}; stats = {callsign:{cs:[mins]}, type:{TWR:[mins]}}; bookingEnd = ms or null */
-  function estimateEnd(c, stats, now, bookingEnd, eventEnd) {
+  /* traffic = aircraft near this controller right now (null if unknown). Busy sessions run longer
+     (+15 to +40 min in the data), so when it's known, compare against sessions at a similar traffic level. */
+  function estimateEnd(c, stats, now, bookingEnd, eventEnd, traffic) {
     const cs = String(c.callsign).toUpperCase(), suf = cs.split("_").pop();
     const logon = parseUTC(c.logon), elapsed = Math.max(0, (now - logon) / 60000);
     const until = parseUntil(c.atis, now);
@@ -328,9 +330,20 @@
     const mine = c.cid != null && stats && stats.cid && stats.cid[c.cid] || [];
     const own = stats && stats.callsign && stats.callsign[cs] || [];
     const typ = stats && stats.type && stats.type[suf] || [];
+    // sessions of this position type at a similar traffic level (quiet / medium / busy thirds)
+    let byTraffic = null, level = "";
+    const pairs = stats && stats.traffic && stats.traffic[suf] || [];
+    if (traffic != null && pairs.length >= 60) {
+      const ts = pairs.map(p => p[1]).sort((a, b) => a - b), q1 = ts[Math.floor(ts.length / 3)], q2 = ts[Math.floor(ts.length * 2 / 3)];
+      const band = traffic <= q1 ? 0 : traffic <= q2 ? 1 : 2;
+      byTraffic = pairs.filter(p => (p[1] <= q1 ? 0 : p[1] <= q2 ? 1 : 2) === band).map(p => p[0]);
+      level = ["quiet", "moderately busy", "busy"][band];
+    }
     let list, src;
-    if (mine.length >= 3) { list = mine; src = `this controller's last ${mine.length} sessions`; }
-    else if (own.length >= 5) { list = own; src = `${own.length} past sessions on ${cs}`; }
+    // a controller's own history only beats the network average once there are 6+ sessions
+    if (mine.length >= 6) { list = mine; src = `this controller's last ${mine.length} sessions`; }
+    else if (own.length >= 8) { list = own; src = `${own.length} past sessions on ${cs}`; }
+    else if (byTraffic && byTraffic.length >= 20) { list = byTraffic; src = `${byTraffic.length} past ${level} ${POS_NAME[suf] || suf} sessions (it's ${level} right now)`; }
     else if (typ.length >= 20) { list = typ; src = `${typ.length} past ${POS_NAME[suf] || suf} sessions network-wide`; }
     else {
       // Session lengths are long-tailed: someone who has already been on a long time
