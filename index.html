@@ -558,10 +558,11 @@ function drawCoverage(active, t0) {
     if (!letters.size && !a.ev && !a.atis) continue;                // ATIS alone is shown too, like VATSIM Radar
     const badges = [...letters.entries()].sort((x, y) => order[x[0]] - order[y[0]]).map(([L, p]) => `<i class="${L} ${p.maybe ? "maybe" : ""} ${p.gone ? "gone" : ""}">${L}</i>`).join("")
       + (a.atis ? `<i class="A">A</i>` : "") + (a.ev ? `<i class="E">E</i>` : "");
-    if (!letters.size && !a.ev) a.pos.push({tip: `${esc(a.icao)} ATIS online. A controller above (Approach or Center) is likely covering this airport top-down.`});
+    const atisOnly = !letters.size && !a.ev;                          // ATIS alone: badge only, no hover popup
     const tip = [...a.pos.map(p => p.tip), a.ev ? `Event: ${esc(a.ev.event)} · ${esc(fmtRange(a.ev.start, a.ev.end))}` : "", a.atis ? "ATIS online" : ""].filter(Boolean).join("<hr style='margin:3px 0;border:0;border-top:1px solid #ccc'>");
-    L.marker([a.lat, a.lon], {icon: L.divIcon({className: "", html: `<div class="apl"><span class="ic">${esc(a.icao)}</span><span class="bd">${badges}</span></div>`, iconSize: null})})
-      .bindTooltip(tip, {direction: "top", offset: [0, 4]}).addTo(covLayer);
+    const mk = L.marker([a.lat, a.lon], {icon: L.divIcon({className: "", html: `<div class="apl"><span class="ic">${esc(a.icao)}</span><span class="bd">${badges}</span></div>`, iconSize: null})});
+    if (!atisOnly) mk.bindTooltip(tip, {direction: "top", offset: [0, 4]});
+    mk.addTo(covLayer);
   }
 }
 // zoomed out: letter badges shrink to thin colored bars, like VATSIM Radar
