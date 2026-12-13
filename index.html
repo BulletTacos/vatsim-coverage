@@ -584,7 +584,8 @@ function drawRoutes(sel) {
     if (r.pattern) { L.circleMarker([r.dep.lat, r.dep.lon], {radius: on ? 9 : 6, color: on ? "#ffffff" : "#8a8f8c", weight: 3, fillColor: "#fff", fillOpacity: 1}).bindTooltip(`${esc(r.dep.icao)} ${esc(r.dep.name)}`, {permanent: on, direction: "top", offset: [0, -8]}).addTo(routeLayer).on("click", () => select(i)); return; }
     if (on) L.polyline(gcLine(r.dep, r.arr), {color: "#000", weight: 7, opacity: .45}).addTo(routeLayer);
     L.polyline(gcLine(r.dep, r.arr), {color: on ? "#ffffff" : "#8a8f8c", weight: on ? 3.5 : 2, opacity: on ? 1 : .5, dashArray: on ? null : "4 6"}).addTo(routeLayer).on("click", () => select(i));
-    if (on) for (const a of [r.dep, r.arr]) L.circleMarker([a.lat, a.lon], {radius: 6, color: "#ffffff", weight: 3, fillColor: "#1b1f1d", fillOpacity: 1}).bindTooltip(`${esc(a.name)}`, {permanent: true, direction: "right", offset: [12, 0], className: "rtname"}).addTo(routeLayer);
+    // endpoints at the line's ends, so they stay attached when the line runs past the 180° edge
+    if (on) { const ln = gcLine(r.dep, r.arr); [[r.dep, ln[0]], [r.arr, ln[ln.length - 1]]].forEach(([a, pt]) => L.circleMarker(pt, {radius: 6, color: "#ffffff", weight: 3, fillColor: "#1b1f1d", fillOpacity: 1}).bindTooltip(`${esc(a.name)}`, {permanent: true, direction: "right", offset: [12, 0], className: "rtname"}).addTo(routeLayer)); }
   });
 }
 function select(i) {
