@@ -565,7 +565,18 @@ function drawCoverage(active, t0) {
 const syncZoom = () => { const el = document.getElementById("map"), z = map.getZoom(); el.classList.toggle("lo", z < 4); el.classList.toggle("far", z < 6); };
 map.on("zoomend", syncZoom); syncZoom();
 let ROUTES = [];
-function gcLine(a, b) { const pts = []; for (let i = 0; i <= 20; i++) pts.push(VC.interp(a.lat, a.lon, b.lat, b.lon, i / 20)); return pts; }
+// Great-circle line. Longitudes are "unwrapped" so a route crossing the 180° line (e.g. Alaska to
+// Russia) continues off the edge of the map instead of jumping back across the whole world.
+function gcLine(a, b) {
+  const n = Math.max(20, Math.ceil(VC.distNm(a.lat, a.lon, b.lat, b.lon) / 60)), pts = [];
+  for (let i = 0; i <= n; i++) {
+    const [la, lo] = VC.interp(a.lat, a.lon, b.lat, b.lon, i / n);
+    let x = lo;
+    if (pts.length) { const prev = pts[pts.length - 1][1]; while (x - prev > 180) x -= 360; while (x - prev < -180) x += 360; }
+    pts.push([la, x]);
+  }
+  return pts;
+}
 function drawRoutes(sel) {
   routeLayer.clearLayers();
   ROUTES.forEach((r, i) => {
