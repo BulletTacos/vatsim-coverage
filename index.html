@@ -244,6 +244,8 @@ const mtParts = ms => { const o = {}; for (const p of new Intl.DateTimeFormat("e
 const fmtT = ms => new Date(ms).toLocaleTimeString("en-US",{timeZone:TZ,hour:"numeric",minute:"2-digit"});
 const fmtD = ms => new Date(ms).toLocaleDateString("en-US",{timeZone:TZ,weekday:"short",month:"short",day:"numeric"});
 const fmtRange = (a, b) => mtParts(a).day === mtParts(b).day && b - a < 864e5 ? `${fmtT(a)}–${fmtT(b)}` : `${fmtD(a).split(",")[0]} ${fmtT(a)}–${fmtD(b).split(",")[0]} ${fmtT(b)}`;
+// a Mountain time, with the weekday added when it isn't the same day as `ref` (default: now)
+const fmtWhen = (ms, ref) => mtParts(ms).day === mtParts(ref || Date.now()).day ? fmtT(ms) : `${fmtD(ms).split(",")[0]} ${fmtT(ms)}`;
 const fmtZ = ms => new Date(ms).toISOString().slice(11,16) + "Z";
 function chosenT0() {
   const [y,m,d] = $("date").value.split("-").map(Number), [h,mi] = ($("time").value || "18:00").split(":").map(Number);
@@ -526,7 +528,7 @@ function drawCoverage(active, t0) {
     if (tShow < c.start || tShow >= c.end) continue;
     const gone = c.end <= t0, maybe = !!c.likely, fade = gone ? .35 : maybe ? Math.max(.35, c.p) : 1;
     const tip = c.live
-      ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtT(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
+      ? `${esc(c.cs)} · ${esc(c.pos)}<br>Online ${esc(dur(c.est.elapsed))}, likely until ${esc(fmtWhen(c.end))}${gone ? "<br><b>Probably gone before your takeoff</b>" : ""}`
       : maybe ? `${esc(c.cs)} · ${esc(c.pos)}<br>Not booked · usually on at this hour (${Math.round(c.p * 100)}% of past weeks)`
       : `${esc(c.cs)} · ${esc(c.pos)}<br>${esc(fmtRange(c.start, c.end))}`;
     if (c.event) { const a = apAt(c.icao, c.lat, c.lon); a.ev = a.ev || c; continue; }
@@ -637,8 +639,8 @@ const whoList = (list, t) => {
   return [...u.values()].map(c => c.likely
     ? `<span title="Not booked, but online ${Math.round(c.p * 100)}% of the time at this hour in past weeks">${esc(c.cs)} <small>(usually on · ${Math.round(c.p * 100)}%)</small></span>`
     : c.live
-    ? `<span title="${esc(c.pos)} · online ${esc(dur(c.est.elapsed))} · estimate based on ${esc(c.est.src)}">${esc(c.cs)} <small>(likely until ${esc(fmtT(c.end))})</small></span>`
-    : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtRange(c.start, c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtT(c.end))})</small>` : ""}</span>`).join(", ");
+    ? `<span title="${esc(c.pos)} · online ${esc(dur(c.est.elapsed))} · estimate based on ${esc(c.est.src)}">${esc(c.cs)} <small>(likely until ${esc(fmtWhen(c.end, t))})</small></span>`
+    : `<span title="${esc(c.pos)}${c.event ? ": " + esc(c.event) : ""}">${esc(c.event ? "Event: " + c.event : c.cs)}${c.start > Date.now() ? ` <small>(booked ${esc(fmtRange(c.start, c.end))})</small>` : c.end - t < 3 * 3600e3 ? ` <small>(until ${esc(fmtWhen(c.end, t))})</small>` : ""}</span>`).join(", ");
 };
 const pct = v => Math.round(v * 100);
 const svc = (cov, a) => {
