@@ -235,6 +235,9 @@ for key, v in state.items():
     ended += 1
 stats["updated"] = now_s
 
+# airports with an ATIS up (shown on the map like VATSIM Radar)
+atis_aps = sorted({x for x in (find_ap(str(a.get("callsign", "")).upper().split("_")[0]) for a in feed.get("atis", [])) if x})
+
 # ---------- weekly patterns ----------
 pat = load("patterns.json", {})
 pat.setdefault("samples", {}); pat.setdefault("cs", {}); pat.setdefault("ap", {})
@@ -271,7 +274,7 @@ elif (now - datetime.datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ").replace(tzinf
 pat["updated"] = now_s
 
 for name, obj in (("state.json", current), ("stats.json", stats), ("patterns.json", pat),
-                  ("now.json", {"fetched": now_s, "controllers": out, "traffic": traffic})):
+                  ("now.json", {"fetched": now_s, "controllers": out, "traffic": traffic, "atis": atis_aps})):
     with open(name, "w") as f:
         json.dump(obj, f, separators=(",", ":"))
 print(f"{len(out)} controllers ({len(ev_now)} working events), {len(pilots)} pilots online; {ended} sessions recorded; slot {slot}")

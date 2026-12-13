@@ -115,6 +115,9 @@
       const ids = P.firPrefix[key];
       if (!ids) continue;
       const geos = ids.map(id => P.firs[id]).filter(Boolean);
+      // Approach areas that belong to this Center but stick out past its edge (like Fort Smith or
+      // Meridian under Memphis Center): with no Approach online, the Center works those too.
+      for (const id of ids) for (const t of ownedTracons(id, P)) if (!geos.includes(t)) geos.push(t);
       if (!geos.length) continue;
       const c = geos[0].bbox;
       return { ...base, geos, label: geos[0].name, lat: (c[1] + c[3]) / 2, lon: (c[0] + c[2]) / 2 };
@@ -128,7 +131,8 @@
   function extendCenter(cov, freq, atis, P) {
     if (!cov || !cov.geos || !P.secFreq) return cov;
     const group = cov.cs.split(/[-_]/)[0];
-    const ids = new Set(cov.geos.map(g => g.id));
+    const keep = cov.geos.filter(g => !g.id);            // owned Approach areas (no sector id)
+    const ids = new Set(cov.geos.filter(g => g.id).map(g => g.id));
     const f3 = x => Math.round(parseFloat(x) * 1000);
     const freqs = new Set();
     if (freq) freqs.add(f3(freq));
@@ -147,9 +151,27 @@
       for (const id of ids) if (P.secFreq[id]) freqs.add(f3(P.secFreq[id][0]));
       if (!added) break;
     }
-    const geos = [...ids].map(id => P.firs[id]).filter(Boolean);
+    const geos = [...ids].map(id => P.firs[id]).filter(Boolean).concat(keep);
     if (geos.length > cov.geos.length) { cov.geos = geos; cov.extra = geos.length - 1; }
     return cov;
+  }
+
+  function ownedTracons(firId, P) {
+    P._owned = P._owned || {};
+    if (P._owned[firId]) return P._owned[firId];
+    const f = P.firs[firId], out = [];
+    if (f) {
+      const seen = new Set();
+      for (const [pfx, list] of P.tracon) for (const t of list) {
+        if (seen.has(t)) continue; seen.add(t);
+        const ap = findAirport(pfx, P);
+        if (!ap || !inGeom(ap.lon, ap.lat, f)) continue;
+        let outside = 0, n = 0;
+        for (const poly of t.g) for (let i = 0; i < poly[0].length; i += 2) { n++; if (!inGeom(poly[0][i], poly[0][i + 1], f)) outside++; }
+        if (n && outside / n > 0.05) out.push(t);
+      }
+    }
+    return (P._owned[firId] = out);
   }
 
   // Events: their airports count as staffed for the event window.
