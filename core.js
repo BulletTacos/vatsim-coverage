@@ -202,7 +202,9 @@
     const range = rangeNm(o.tas, o.minutes, o.overhead);
     // Look a bit shorter and longer than asked (25%-125% of the distance); routes far from the
     // chosen flight time pay a penalty, so they only win when the coverage is clearly better.
-    const lo = Math.max(10, range * (o.minFrac ?? 0.15)), hi = range * (o.maxFrac ?? 1.25);
+    // never longer than the airplane can fly (o.maxRange, nm)
+    const hi = o.maxRange ? Math.min(range * (o.maxFrac ?? 1.25), o.maxRange) : range * (o.maxFrac ?? 1.25);
+    const lo = Math.min(Math.max(10, range * (o.minFrac ?? 0.15)), hi * 0.9);
     const tEnd = o.t0 + (o.minutes + 30) * 60000;
     // Which kinds of controller count (o.kinds = {ctr, app, local, event}; all on by default)
     const K = Object.assign({ ctr: true, app: true, local: true, event: true }, o.kinds || {});

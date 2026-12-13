@@ -207,7 +207,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261213a"></script>
+<script src="core.js?v=20261213b"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -215,23 +215,24 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // cat: p = piston, t = turboprop, j = jet. overhead = extra minutes for climb/descent.
+// range = rough published maximum range in nm (with normal reserves); flights are capped to it.
 const AC = [
-  {id:"C172", n:"Cessna 172 Skyhawk", tas:115, cat:"p", rwy:1600, paved:false},
-  {id:"C152", n:"Cessna 152", tas:95, cat:"p", rwy:1400, paved:false},
-  {id:"P28A", n:"Piper PA-28 Archer", tas:125, cat:"p", rwy:1800, paved:false},
-  {id:"DA40", n:"Diamond DA40 NG", tas:135, cat:"p", rwy:1800, paved:false},
-  {id:"SR22", n:"Cirrus SR22", tas:175, cat:"p", rwy:2500, paved:true},
-  {id:"DA62", n:"Diamond DA62", tas:180, cat:"p", rwy:2500, paved:true},
-  {id:"C208", n:"Cessna 208 Caravan", tas:165, cat:"t", rwy:2500, paved:false},
-  {id:"PC12", n:"Pilatus PC-12", tas:270, cat:"t", rwy:3000, paved:true},
-  {id:"TBM9", n:"TBM 930", tas:320, cat:"t", rwy:3000, paved:true},
-  {id:"B350", n:"King Air 350", tas:300, cat:"t", rwy:3500, paved:true},
-  {id:"SF50", n:"Cirrus Vision Jet SF50", tas:300, cat:"j", rwy:3500, paved:true},
-  {id:"C25C", n:"Citation CJ4", tas:430, cat:"j", rwy:4000, paved:true},
-  {id:"C700", n:"Citation Longitude (C700)", tas:476, cat:"j", rwy:5000, paved:true},
-  {id:"A20N", n:"Airbus A320neo", tas:450, cat:"j", rwy:6500, paved:true},
-  {id:"B738", n:"Boeing 737-800", tas:455, cat:"j", rwy:7000, paved:true},
-  {id:"B78X", n:"Boeing 787-10", tas:490, cat:"j", rwy:8500, paved:true},
+  {id:"C172", n:"Cessna 172 Skyhawk", tas:115, cat:"p", rwy:1600, paved:false, range:640},
+  {id:"C152", n:"Cessna 152", tas:95, cat:"p", rwy:1400, paved:false, range:410},
+  {id:"P28A", n:"Piper PA-28 Archer", tas:125, cat:"p", rwy:1800, paved:false, range:520},
+  {id:"DA40", n:"Diamond DA40 NG", tas:135, cat:"p", rwy:1800, paved:false, range:800},
+  {id:"SR22", n:"Cirrus SR22", tas:175, cat:"p", rwy:2500, paved:true, range:1000},
+  {id:"DA62", n:"Diamond DA62", tas:180, cat:"p", rwy:2500, paved:true, range:1200},
+  {id:"C208", n:"Cessna 208 Caravan", tas:165, cat:"t", rwy:2500, paved:false, range:1000},
+  {id:"PC12", n:"Pilatus PC-12", tas:270, cat:"t", rwy:3000, paved:true, range:1800},
+  {id:"TBM9", n:"TBM 930", tas:320, cat:"t", rwy:3000, paved:true, range:1700},
+  {id:"B350", n:"King Air 350", tas:300, cat:"t", rwy:3500, paved:true, range:1800},
+  {id:"SF50", n:"Cirrus Vision Jet SF50", tas:300, cat:"j", rwy:3500, paved:true, range:1200},
+  {id:"C25C", n:"Citation CJ4", tas:430, cat:"j", rwy:4000, paved:true, range:2100},
+  {id:"C700", n:"Citation Longitude (C700)", tas:476, cat:"j", rwy:5000, paved:true, range:3500},
+  {id:"A20N", n:"Airbus A320neo", tas:450, cat:"j", rwy:6500, paved:true, range:3400},
+  {id:"B738", n:"Boeing 737-800", tas:455, cat:"j", rwy:7000, paved:true, range:2900},
+  {id:"B78X", n:"Boeing 787-10", tas:490, cat:"j", rwy:8500, paved:true, range:6300},
   {id:"CUSTOM", n:"Other (enter speed)", tas:150, cat:"p", rwy:0, paved:false},
 ];
 const OVERHEAD = {p:6, t:10, j:16};
@@ -270,7 +271,10 @@ function save() { const o = {mode: MODE}; for (const k of KEYS) o[k] = $(k).valu
 
 function opts() {
   const a = AC.find(x => x.id === $("ac").value) || AC[0];
-  return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.max(10, +$("mins").value || 60), tas: Math.max(40, +$("tas").value || a.tas),
+  const tas = Math.max(40, +$("tas").value || a.tas), asked = Math.max(10, +$("mins").value || 60);
+  // never plan past the airplane's range: cap the time in the air to what it can actually fly
+  const maxMin = a.range ? VC.estMinutes(a.range, tas, OVERHEAD[a.cat]) : Infinity;
+  return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.round(Math.min(asked, maxMin)), asked, capped: asked > maxMin, maxRange: a.range || 0, tas,
            overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
            region: $("region").value, max: 10, ac: a,
            extra: extraScore, pattern: $("pattern").checked,
@@ -280,7 +284,8 @@ function updateHint() {
   const o = opts();
   if (o.pattern) { $("rangeHint").innerHTML = `Looking for an airport with a Tower (or a controller working top-down as one) for your whole <b>${o.minutes} min</b> of pattern work, then ${$("wxPref").value === "ifr" ? "IFR" : "VFR"} weather and quiet traffic.${o.minRwy ? ` Runway at least ${o.minRwy.toLocaleString()} ft${o.paved ? " paved" : ""}.` : ""}`; return; }
   const r = VC.rangeNm(o.tas, o.minutes, o.overhead);
-  $("rangeHint").innerHTML = `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes close to that are preferred; shorter or longer ones (<b>${Math.round(r*0.15)}</b>–<b>${Math.round(r*1.25)} nm</b>) only win if their coverage is clearly better.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
+  const cap = o.capped ? `<span style="color:var(--warn)">That's past its range: the ${esc(o.ac.n)} can fly about <b>${o.maxRange.toLocaleString()} nm</b> (~${Math.floor(o.minutes / 60)}h ${String(o.minutes % 60).padStart(2, "0")}m), so routes are capped there.</span> ` : "";
+  $("rangeHint").innerHTML = cap + `In <b>${o.minutes} min</b> the ${esc(o.ac.id === "CUSTOM" ? "airplane" : o.ac.n)} covers about <b>${Math.round(r)} nm</b> (climb and descent included). Routes close to that are preferred; shorter or longer ones (<b>${Math.round(r*0.15)}</b>–<b>${Math.round(o.maxRange ? Math.min(r*1.25, o.maxRange) : r*1.25)} nm</b>) only win if their coverage is clearly better.${o.minRwy ? ` Airports need a ${o.paved ? "paved " : ""}runway of at least ${o.minRwy.toLocaleString()} ft.` : ""}`;
 }
 
 // ---------- data ----------
