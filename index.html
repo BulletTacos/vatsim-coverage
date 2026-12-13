@@ -721,7 +721,7 @@ function renderActive(active, o) {
   if (MODE === "now") {
     const at = LIVE.covs.filter(c => !o.region || c.cont === o.region).sort((a, b) => a.cs.localeCompare(b.cs));
     $("activeSum").textContent = `${at.length} controller${at.length === 1 ? "" : "s"} online now${o.region ? " in " + $("region").selectedOptions[0].text : " worldwide"}`;
-    $("activeList").innerHTML = at.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Callsign</th><th>Position</th><th>Online for</th><th>Likely until</th><th>Based on</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(dur(c.est.elapsed))}</td><td class="mono">${esc(fmtT(c.end))}</td><td>${esc(c.est.src)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="hint">None.</p>`;
+    $("activeList").innerHTML = at.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Callsign</th><th>Position</th><th>Online for</th><th>Likely until</th><th>Based on</th></tr></thead><tbody>${at.map(c => `<tr><td class="mono">${esc(c.cs)}</td><td>${esc(c.pos)} · ${esc(c.label)}</td><td class="mono">${esc(dur(c.est.elapsed))}</td><td class="mono">${esc(fmtWhen(c.end))}</td><td>${esc(c.est.src)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="hint">None.</p>`;
     return;
   }
   const at = active.filter(c => o.t0 >= c.start && o.t0 < c.end && !c.event && (!o.region || c.cont === o.region)).sort((a, b) => a.cs.localeCompare(b.cs));
