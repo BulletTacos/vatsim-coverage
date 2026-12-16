@@ -208,7 +208,7 @@ td.mono{font-family:var(--mono)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="core.js?v=20261213c"></script>
+<script src="core.js?v=20261216a"></script>
 <script>
 {
 const TZ = "America/Denver";
@@ -216,6 +216,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // cat: p = piston, t = turboprop, j = jet. overhead = extra minutes for climb/descent.
+// oh = this aircraft's own climb/descent allowance when it differs from its category (the Vision
+// Jet climbs slowly to the flight levels, so it loses more time than other jets).
 // range = rough published maximum range in nm (with normal reserves); flights are capped to it.
 const AC = [
   {id:"C172", n:"Cessna 172 Skyhawk", tas:115, cat:"p", rwy:1600, paved:false, range:640},
@@ -228,7 +230,7 @@ const AC = [
   {id:"PC12", n:"Pilatus PC-12", tas:270, cat:"t", rwy:3000, paved:true, range:1800},
   {id:"TBM9", n:"TBM 930", tas:320, cat:"t", rwy:3000, paved:true, range:1700},
   {id:"B350", n:"King Air 350", tas:300, cat:"t", rwy:3500, paved:true, range:1800},
-  {id:"SF50", n:"Cirrus Vision Jet SF50", tas:300, cat:"j", rwy:3500, paved:true, range:1200},
+  {id:"SF50", n:"Cirrus Vision Jet SF50", tas:300, cat:"j", oh:26, rwy:3500, paved:true, range:1200},
   {id:"C25C", n:"Citation CJ4", tas:430, cat:"j", rwy:4000, paved:true, range:2100},
   {id:"C700", n:"Citation Longitude (C700)", tas:476, cat:"j", rwy:5000, paved:true, range:3500},
   {id:"A20N", n:"Airbus A320neo", tas:450, cat:"j", rwy:6500, paved:true, range:3400},
@@ -276,9 +278,9 @@ function opts() {
   const a = AC.find(x => x.id === $("ac").value) || AC[0];
   const tas = Math.max(40, +$("tas").value || a.tas), asked = Math.max(10, +$("mins").value || 60);
   // never plan past the airplane's range: cap the time in the air to what it can actually fly
-  const maxMin = a.range ? VC.estMinutes(a.range, tas, OVERHEAD[a.cat]) : Infinity;
+  const maxMin = a.range ? VC.estMinutes(a.range / VC.ROUTE, tas, a.oh || OVERHEAD[a.cat]) : Infinity;
   return { t0: MODE === "now" ? Date.now() + Math.max(0, +$("ready").value || 0) * 60000 : chosenT0(), minutes: Math.round(Math.min(asked, maxMin)), asked, capped: asked > maxMin, maxRange: a.range || 0, tas,
-           overhead: OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
+           overhead: a.oh || OVERHEAD[a.cat], minRwy: a.rwy, paved: a.paved, dep: $("dep").value.trim().toUpperCase(),
            region: $("region").value, max: 10, ac: a,
            extra: extraScore, pattern: $("pattern").checked,
            kinds: {ctr: $("kCtr").checked, app: $("kApp").checked, local: $("kLocal").checked, event: $("kEvent").checked} };

@@ -208,8 +208,12 @@
     return { lvl, who };
   }
 
-  function rangeNm(tas, minutes, overhead) { return Math.max(0, tas * (minutes - overhead / 2) / 60); }
-  function estMinutes(dist, tas, overhead) { return dist / tas * 60 + overhead / 2; }
+  // Real flight plans follow airways and procedures, so the distance flown is about 8% longer than
+  // the straight line (checked against SimBrief). Times and ranges use that, plus half the
+  // aircraft's climb/descent allowance (time lost going slower than cruise).
+  const ROUTE = 1.08;
+  function rangeNm(tas, minutes, overhead) { return Math.max(0, tas * (minutes - overhead / 2) / 60 / ROUTE); }
+  function estMinutes(dist, tas, overhead) { return dist * ROUTE / tas * 60 + overhead / 2; }
 
   const MIL = /\b(AFB|AAF|ANGB|NAS|NAF|MCAS|JRB|Air Force|Air Base|Air National Guard|Naval|Navy|Army|Military|Marine Corps|RAF|Base Aérea|Fliegerhorst)\b/i;
   function suitable(a, o) {
@@ -225,7 +229,7 @@
     // Look a bit shorter and longer than asked (25%-125% of the distance); routes far from the
     // chosen flight time pay a penalty, so they only win when the coverage is clearly better.
     // never longer than the airplane can fly (o.maxRange, nm)
-    const hi = o.maxRange ? Math.min(range * (o.maxFrac ?? 1.25), o.maxRange) : range * (o.maxFrac ?? 1.25);
+    const hi = o.maxRange ? Math.min(range * (o.maxFrac ?? 1.25), o.maxRange / ROUTE) : range * (o.maxFrac ?? 1.25);
     const lo = Math.min(Math.max(10, range * (o.minFrac ?? 0.15)), hi * 0.9);
     const tEnd = o.t0 + (o.minutes + 30) * 60000;
     // Which kinds of controller count (o.kinds = {ctr, app, local, event}; all on by default)
@@ -454,6 +458,6 @@
     return n && n >= 12 ? (v || 0) / n : null;
   }
 
-  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, findRoutes, findPatternSpots, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
+  const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, ROUTE, findRoutes, findPatternSpots, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.VC = api;
 })(typeof window !== "undefined" ? window : globalThis);
