@@ -114,7 +114,8 @@
     for (const key of [mid, pre]) {
       const ids = P.firPrefix[key];
       if (!ids) continue;
-      const geos = ids.map(id => P.firs[id]).filter(Boolean);
+      // oceanic callsigns (_FSS) work the oceanic boundary when a Center has both
+      const geos = ids.map(id => (suf === "FSS" && P.firs[id + "-OCN"]) || P.firs[id]).filter(Boolean);
       // Approach areas that belong to this Center but stick out past its edge (like Fort Smith or
       // Meridian under Memphis Center): with no Approach online, the Center works those too.
       for (const id of ids) for (const t of ownedTracons(id, P)) if (!geos.includes(t)) geos.push(t);

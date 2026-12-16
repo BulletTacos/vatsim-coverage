@@ -152,7 +152,18 @@ with open(os.path.join(vatspy_dir, "Boundaries.geojson"), encoding="utf-8") as f
     gj = json.load(f)
 for feat in gj["features"]:
     p = feat["properties"]
-    bounds[p["id"]] = {"g": pack_geom(feat["geometry"], 0.02), "o": p.get("oceanic") == "1"}
+    rec = {"g": pack_geom(feat["geometry"], 0.02), "o": p.get("oceanic") == "1"}
+    bid = p["id"]
+    # Some Centers (e.g. New York) have a domestic AND an oceanic boundary under the same id.
+    # Keep the domestic one under the id (that's what _CTR controllers work) and the oceanic
+    # one as "<id>-OCN" (used for _FSS / oceanic callsigns).
+    if bid in bounds and (rec["o"] or bounds[bid]["o"]):
+        if rec["o"]:
+            bounds[bid + "-OCN"] = rec
+        else:
+            bounds[bid + "-OCN"] = bounds[bid]; bounds[bid] = rec
+        continue
+    bounds[bid] = rec
 
 fir_names, fir_prefix, sec_freq = {}, {}, {}
 FREQ = re.compile(r"(\d{3}\.\d{1,3})\*?\s*(?:\((\d{3}\.\d{1,3})\))?\s*$")
@@ -191,8 +202,8 @@ for row in sections.get("UIRs", []):
         for bid in fir_icao_to_bounds.get(fi.strip(), {fi.strip()}):
             add_prefix(uid, bid)
 
-used = {b for lst in fir_prefix.values() for b in lst}
-firs = {bid: {"n": fir_names.get(bid, bid), "g": bounds[bid]["g"]} for bid in used}
+used = {b for lst in fir_prefix.values() for b in lst} | {b for b in bounds if b.endswith("-OCN")}
+firs = {bid: {"n": fir_names.get(bid, fir_names.get(bid[:-4], bid) + (" Oceanic" if bid.endswith("-OCN") else "")), "g": bounds[bid]["g"]} for bid in used}
 
 # ---------- TRACONs ----------
 tracons = []
