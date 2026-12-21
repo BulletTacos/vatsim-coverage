@@ -434,7 +434,7 @@
      Returns hourly coverage entries with p = share of past snapshots that controller was online. */
   const slotOf = t => { const d = new Date(t); return ((d.getUTCDay() + 6) % 7) * 24 + d.getUTCHours(); };
   function likelyCovs(pat, P, t0, o) {
-    o = Object.assign({ before: 2, after: 4, minP: 0.35, minSamples: 12, skip: new Set() }, o || {});
+    o = Object.assign({ before: 2, after: 4, minP: 0.35, minSamples: 6, skip: new Set() }, o || {});
     if (!pat || !pat.cs) return [];
     const out = [], cache = new Map();
     const h0 = Math.floor(t0 / 3600000) * 3600000;
@@ -456,7 +456,7 @@
   function usualTraffic(pat, icao, t) {
     const slot = String(slotOf(t)), n = pat && pat.samples && pat.samples[slot];
     const v = pat && pat.ap && pat.ap[icao] && pat.ap[icao][slot];
-    return n && n >= 12 ? (v || 0) / n : null;
+    return n && n >= 6 ? (v || 0) / n : null;
   }
 
   const api = { distNm, interp, inGeom, prepare, findAirport, resolveBooking, resolveEvent, coverageAt, rangeNm, estMinutes, ROUTE, findRoutes, findPatternSpots, zonedToUtc, parseUTC, POS_NAME, estimateEnd, parseUntil, extendCenter, likelyCovs, usualTraffic, slotOf };
